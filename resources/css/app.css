@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Keep on-screen data tables compact enough for the available content width.
+   Nota/print tables are intentionally excluded and retain their existing sizing. */
+@media screen {
+    .table:not(.nota-table),
+    .table:not(.nota-table) > :not(caption) > * > * {
+        font-size: calc(1rem - 1px) !important;
+    }
+}
+
+/* Keep the master-data table inside the content area. Compact unit and
+   currency cells prevent awkward wrapping while the action buttons stack. */
+.barang-master-table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+.barang-master-table,
+.barang-master-table > :not(caption) > * > * {
+    font-size: .78rem !important;
+}
+
+.barang-master-table th,
+.barang-master-table td {
+    padding: .45rem .3rem;
+    vertical-align: middle;
+}
+
+.barang-master-table th:nth-child(1) { width: 13%; }
+.barang-master-table th:nth-child(2) { width: 11%; }
+.barang-master-table th:nth-child(3),
+.barang-master-table th:nth-child(4),
+.barang-master-table th:nth-child(5) { width: 6%; }
+.barang-master-table th:nth-child(6) { width: 8%; }
+.barang-master-table th:nth-child(7),
+.barang-master-table th:nth-child(8),
+.barang-master-table th:nth-child(9) { width: 9%; }
+.barang-master-table th:nth-child(10) { width: 11%; }
+.barang-master-table th:nth-child(11) { width: 11%; }
+
+.barang-master-table .master-unit {
+    line-height: 1.2;
+    text-align: left;
+}
+
+.barang-master-table .unit-line {
+    display: flex;
+    justify-content: space-between;
+    gap: .2rem;
+    white-space: nowrap;
+}
+
+.barang-master-table .unit-line span:first-child {
+    font-weight: 600;
+}
+
+.barang-master-table .unit-line span:last-child {
+    color: #6c757d;
+}
+
+.barang-master-table .master-money {
+    text-align: right;
+    white-space: nowrap !important;
+    letter-spacing: -.15px;
+}
+
+.barang-master-table .barang-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .25rem;
+}
+
+.barang-master-table .barang-actions form,
+.barang-master-table .barang-actions .btn {
+    width: 100%;
+    margin: 0;
+}
+
+/* Keep every control inside a recap filter visually consistent. */
+.rekap-filter .form-control,
+.rekap-filter .form-select,
+.rekap-filter .form-check-input {
+    border: 2px solid #6c757d;
+}
+
+.rekap-filter .form-control:focus,
+.rekap-filter .form-select:focus,
+.rekap-filter .form-check-input:focus {
+    border-color: #0d6efd;
+}
+
+/* Select2 replaces searchable selects with a sibling control; keep its
+   visible border the same thickness as the native filter controls. */
+.rekap-filter .select2-container .select2-selection--single {
+    border: 2px solid #6c757d !important;
+}
+
+.rekap-filter .select2-container--focus .select2-selection--single,
+.rekap-filter .select2-container--open .select2-selection--single {
+    border-color: #0d6efd !important;
+}
