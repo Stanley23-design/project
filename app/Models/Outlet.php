@@ -2,11 +2,19 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Outlet extends Model
 {
     protected $table = 'outlets';
+
+    protected $casts = ['is_active' => 'boolean'];
+
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->where($this->qualifyColumn('is_active'), true);
+    }
 
     protected $fillable = [
         'nama_outlet',

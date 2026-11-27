@@ -48,6 +48,89 @@ it('shows the stock history columns without write actions', function () {
         ->not->toContain('route(\'barang.destroy\')');
 });
 
+it('renders side-by-side solid filter and reset buttons on the stock history page', function () {
+    $user = new \App\Models\User();
+    $user->name = 'UI Test';
+    $user->is_admin = true;
+    \Illuminate\Support\Facades\Auth::setUser($user);
+
+    $rows = new \Illuminate\Pagination\LengthAwarePaginator(collect(), 0, 10);
+    $html = view('barang.kartu-stok', [
+        'barangs' => collect(),
+        'filters' => [],
+        'rows' => $rows,
+    ])->render();
+
+    expect(str_contains($html, 'class="col-12 col-lg-2 d-flex gap-2"'))->toBeTrue()
+        ->and(str_contains($html, 'btn btn-primary'))->toBeTrue()
+        ->and(str_contains($html, '>Filter</button>'))->toBeTrue()
+        ->and(str_contains($html, 'btn btn-secondary'))->toBeTrue()
+        ->and(str_contains($html, '>Reset</a>'))->toBeTrue();
+});
+
+it('renders Details actions in the barang keluar, kelebihan, and retur recaps', function () {
+    $user = new \App\Models\User();
+    $user->name = 'UI Test';
+    $user->is_admin = true;
+    \Illuminate\Support\Facades\Auth::setUser($user);
+
+    $wilayah = (object) ['nama_wilayah' => 'Test Region'];
+    $barangKeluarRecord = new \App\Models\TblBarangkeluar([
+        'KD_NOTA_K' => 'BK-TEST-001',
+        'TGL_TRANSAKSI' => now(),
+        'WKT_TRANSAKSI' => '10:00:00',
+        'NO_PLAT' => 'TEST',
+        'CLOSING' => 0,
+    ]);
+    $barangKeluarRecord->id = 1;
+    $barangKeluarRecord->setRelation('wilayah', $wilayah);
+    $kelebihanRecord = new \App\Models\TblKelebihanbarang([
+        'KD_NOTA_KB' => 'LB-TEST-001',
+        'KD_NOTA_K' => 'BK-TEST-001',
+        'TGL_TRANSAKSI' => now(),
+        'STS' => 0,
+        'INFO_KELEBIHANBARANG' => [],
+    ]);
+    $kelebihanRecord->id = 2;
+    $kelebihanRecord->setRelation('items', collect());
+    $kelebihanRecord->setRelation('barangKeluar', (object) [
+        'sales' => (object) ['nama_karyawan' => 'Test Sales'],
+        'wilayah' => $wilayah,
+    ]);
+    $returRecord = new \App\Models\ReturBarang([
+        'kode_retur' => 'RTR-TEST-001',
+        'source_type' => 'kantor',
+        'status' => 'received',
+        'tanggal_retur' => now(),
+        'info_source' => ['kode' => 'PKN-TEST-001', 'outlet' => 'Test Outlet'],
+    ]);
+    $returRecord->id = 3;
+    $returRecord->setRelation('items', collect([(object) [
+        'qty_retur' => 1,
+        'stock' => (object) ['qty_sisa' => 1],
+    ]]));
+    $returRecord->setRelation('outlet', (object) ['nama_outlet' => 'Test Outlet']);
+    $returRecord->setRelation('barangKeluar', null);
+
+    $barangKeluarHtml = view('tbl-barangkeluar.rekap', [
+        'barangKeluar' => new \Illuminate\Pagination\LengthAwarePaginator([$barangKeluarRecord], 1, 10),
+        'search' => '',
+        'wilayahs' => collect(),
+    ])->render();
+    $kelebihanHtml = view('tbl-kelebihanbarang.index', [
+        'kelebihan' => new \Illuminate\Pagination\LengthAwarePaginator([$kelebihanRecord], 1, 10),
+        'filters' => [],
+    ])->render();
+    $returHtml = view('retur-barang.index', [
+        'records' => new \Illuminate\Pagination\LengthAwarePaginator([$returRecord], 1, 10),
+        'filters' => [],
+    ])->render();
+
+    expect(str_contains($barangKeluarHtml, 'class="btn btn-sm btn-outline-primary">Details</a>'))->toBeTrue()
+        ->and(str_contains($kelebihanHtml, 'class="btn btn-sm btn-outline-primary">Details</a>'))->toBeTrue()
+        ->and(str_contains($returHtml, 'class="btn btn-sm btn-outline-primary">Details</a>'))->toBeTrue();
+});
+
 it('supports the selected page size for stock history pagination', function () {
     $controllerPath = app_path('Http/Controllers/BarangStockHistoryController.php');
     $controller = file_get_contents($controllerPath);

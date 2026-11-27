@@ -31,7 +31,7 @@ class ReturBarangController extends Controller
             return \App\Queries\SelectOptions::respond($request, Distributor::query(), 'nama_distributor', ['id', 'nama_distributor']);
         }
 
-        $outlets = Outlet::query();
+        $outlets = Outlet::active();
         if ($source === ReturBarang::SOURCE_SALES) {
             $route = TblBarangkeluar::query()->where('CLOSING', \App\Models\TblBarangkeluar::STATUS_BELUM_CLOSING)
                 ->find((int) $request->input('barang_keluar_id'));
@@ -281,6 +281,7 @@ class ReturBarangController extends Controller
                 }
             }
             $outlet = Outlet::lockForUpdate()->findOrFail($validated['outlet_id']);
+            \App\Services\MasterDataUsage::requireActive($outlet, 'outlet_id');
             if ($route && (int) $outlet->id_wilayah !== (int) $route->ID_WILAYAH) {
                 throw ValidationException::withMessages(['outlet_id' => 'Outlet harus berada di wilayah yang sama dengan Barang Keluar.']);
             }
@@ -296,6 +297,7 @@ class ReturBarangController extends Controller
                         "items.{$index}.barang_id" => 'Master barang tidak ditemukan.',
                     ]);
                 }
+                \App\Services\MasterDataUsage::requireActive($barang, "items.{$index}.barang_id");
 
                 $qty = (int) $row['qty'];
                 $unit = strtolower($row['jenis']);
@@ -800,13 +802,13 @@ class ReturBarangController extends Controller
     private function createForSource(Request $request, string $sourceType)
     {
         $this->assertSourceType($sourceType);
-        $outlets = Outlet::whereKey(old('outlet_id', 0))->get(['id', 'nama_outlet']);
+        $outlets = Outlet::active()->whereKey(old('outlet_id', 0))->get(['id', 'nama_outlet']);
         $routes = collect();
         if ($sourceType === ReturBarang::SOURCE_SALES) {
             $routes = \App\Models\TblBarangkeluar::query()->where('CLOSING', \App\Models\TblBarangkeluar::STATUS_BELUM_CLOSING)
                 ->whereKey(old('barang_keluar_id', 0))->get(['id', 'KD_NOTA_K']);
         }
-        $barangs = Barang::orderBy('nama_barang')->get([
+        $barangs = Barang::active()->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
             'qtystok',

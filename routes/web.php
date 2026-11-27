@@ -49,6 +49,8 @@ Route::middleware(['auth', 'page.access'])->group(function () {
     Route::prefix('barang')->name('barang.')->group(function () {
         Route::get('/', [BarangController::class, 'index'])->name('index');
         Route::get('/kartu-stok', [BarangStockHistoryController::class, 'index'])->name('stock_history');
+        Route::get('/nonaktif', [BarangController::class, 'inactive'])->name('inactive');
+        Route::patch('/{id}/aktivasi', [BarangController::class, 'updateActivation'])->middleware('admin.only')->name('aktivasi');
         Route::post('/store', [BarangController::class, 'store'])->name('store');
         Route::post('/send-to-retur-stock', [BarangController::class, 'sendToReturStock'])->name('send_to_retur_stock');
         Route::get('/{id}/edit', [BarangController::class, 'edit'])->name('edit');
@@ -98,6 +100,8 @@ Route::middleware(['auth', 'page.access'])->group(function () {
 
     Route::prefix('outlet')->name('outlet.')->group(function () {
         Route::get('/', [OutletController::class, 'index'])->name('index');
+        Route::get('/nonaktif', [OutletController::class, 'inactive'])->name('inactive');
+        Route::patch('/{id}/aktivasi', [OutletController::class, 'updateActivation'])->middleware('admin.only')->name('aktivasi');
         Route::post('/store', [OutletController::class, 'store'])->name('store');
         Route::get('/{id}/edit', [OutletController::class, 'edit'])->name('edit');
         Route::put('/{id}', [OutletController::class, 'update'])->name('update');
@@ -284,6 +288,10 @@ Route::middleware(['auth', 'page.access'])->group(function () {
         Route::get('/status-utang', [PelunasanController::class, 'utang'])->name('utang');
         Route::get('/status-hold-piutang-giro', [PelunasanController::class, 'holdPiutangGiro'])->name('status_hold_piutang');
         Route::get('/status-hold-utang-giro', [PelunasanController::class, 'holdUtangGiro'])->name('status_hold_utang');
+        Route::get('/hold-giro/{accountType}/{financialBalance}/bayar', [PelunasanController::class, 'createGiroClearing'])
+            ->whereIn('accountType', ['piutang', 'utang'])->name('giro_payment.create');
+        Route::post('/hold-giro/{accountType}/{financialBalance}/bayar', [PelunasanController::class, 'storeGiroClearing'])
+            ->whereIn('accountType', ['piutang', 'utang'])->name('giro_payment.store');
     });
 
     Route::prefix('insentif-sales')->name('sales_incentive.')->group(function () {

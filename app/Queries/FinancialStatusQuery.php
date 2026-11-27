@@ -19,7 +19,13 @@ class FinancialStatusQuery
                     }));
             });
         if ($accountType === FinancialBalance::TYPE_RECEIVABLE && !empty($filters['wilayah_ids'])) {
-            $query->whereHas('outlet', fn ($q) => $q->whereIn('id_wilayah', $filters['wilayah_ids']));
+            $query->where(function ($wilayahQuery) use ($filters) {
+                $wilayahQuery->whereHas('outlet', fn ($q) => $q->whereIn('id_wilayah', $filters['wilayah_ids']));
+
+                if (!empty($filters['manual_nota'])) {
+                    $wilayahQuery->orWhereIn('source_code', $filters['manual_nota']);
+                }
+            });
         }
         if (!empty($filters['search'])) {
             $search = '%'.$filters['search'].'%';

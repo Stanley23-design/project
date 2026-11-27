@@ -5,7 +5,7 @@ namespace App;
 use App\Models\BiayaPengeluaran;
 use App\Models\Barang;
 use App\Models\FinancialBalance;
-use App\Models\GiroHold;
+use App\Models\GiroHoldPayment;
 use App\Models\KekuranganBarangProcess;
 use App\Models\KekuranganBarangResolution;
 use App\Models\OperationalExpenseEntry;
@@ -107,16 +107,15 @@ class DailyClosingCalculator
             ->where('status', KekuranganBarangProcess::STATUS_ACTIVE)
             ->get();
 
-        $giroReceivables = $this->clearedGiroBalances(
-            FinancialBalance::TYPE_RECEIVABLE,
-            $closingDate
-        );
-        $giroPayables = $this->clearedGiroBalances(
-            FinancialBalance::TYPE_PAYABLE,
-            $closingDate
-        );
-        $clearedGiroReceivables = $this->clearedGiroHolds(FinancialBalance::TYPE_RECEIVABLE, $closingDate);
-        $clearedGiroPayables = $this->clearedGiroHolds(FinancialBalance::TYPE_PAYABLE, $closingDate);
+        $giroPayments = GiroHoldPayment::with('giroHold.financialBalance')
+            ->whereBetween('tanggal_pelunasan', [$periodStart, $periodEnd])
+            ->get();
+        $giroReceivables = $giroPayments->filter(
+            fn (GiroHoldPayment $payment) => $payment->giroHold?->account_type === FinancialBalance::TYPE_RECEIVABLE
+        )->values();
+        $giroPayables = $giroPayments->filter(
+            fn (GiroHoldPayment $payment) => $payment->giroHold?->account_type === FinancialBalance::TYPE_PAYABLE
+        )->values();
 
         $operationalExpenses = OperationalExpenseEntry::with('barangKeluar')
             ->whereBetween('created_at', [$periodStart, $periodEnd])
@@ -168,14 +167,13 @@ class DailyClosingCalculator
             fn (PenjualanSales $sale) => $this->routeBonusValue($sale)
         );
 
-        $giroReceivableCairAmount = $this->sum($giroReceivables, 'remaining_amount');
-        $giroPayableCairAmount = $this->sum($giroPayables, 'remaining_amount');
+        $giroReceivableCairAmount = $this->sum($giroReceivables, 'amount');
+        $giroPayableCairAmount = $this->sum($giroPayables, 'amount');
         $bankSalesAmount = $this->sum($bankOfficeSales, 'grand_total')
             + $this->sum($bankRouteSales, 'total_bayar');
         $bankSettlementTransferAmount = $this->sum($bankTransferReceivables, 'total_bayar')
             - $this->sum($bankTransferPayables, 'total_bayar');
-        $bankClearedGiroAmount = $this->sum($clearedGiroReceivables, 'amount')
-            - $this->sum($clearedGiroPayables, 'amount');
+        $bankClearedGiroAmount = $giroReceivableCairAmount - $giroPayableCairAmount;
         $bankFreshMoney = $bankSalesAmount + $bankSettlementTransferAmount + $bankClearedGiroAmount;
 
         $salesCashAmount = $officeCashAmount + $routeCashAmount;
@@ -184,11 +182,9 @@ class DailyClosingCalculator
         $salesBonusAmount = $officeSalesBonusAmount + $routeSalesBonusAmount;
         $totalInflow = $freshMoneySalesAmount
             + $receivableAmount
-            + $giroReceivableCairAmount
             + $salesExpenseAmount;
         $totalOutflow = $purchaseCashAmount
             + $payableAmount
-            + $giroPayableCairAmount
             + $operationalAmount
             + $otherExpenseAmount;
 
@@ -225,7 +221,7 @@ class DailyClosingCalculator
                 'giro_receivable_cair' => $giroReceivables->count(),
                 'giro_payable_cair' => $giroPayables->count(),
                 'bank_transfer_settlements' => $bankTransferPayments->count(),
-                'bank_giro_cair' => $clearedGiroReceivables->count() + $clearedGiroPayables->count(),
+                'bank_giro_cair' => $giroPayments->count(),
                 'receivable_payments' => $receivablePayments->count(),
                 'payable_payments' => $payablePayments->count(),
                 'sales_expenses' => $salesExpenses->count(),
@@ -264,16 +260,16 @@ class DailyClosingCalculator
                     'route_sales_transfer' => $this->sum($bankRouteSales, 'total_bayar'),
                     'pelunasan_transfer_piutang' => $this->sum($bankTransferReceivables, 'total_bayar'),
                     'pelunasan_transfer_utang' => $this->sum($bankTransferPayables, 'total_bayar'),
-                    'giro_piutang_cair' => $this->sum($clearedGiroReceivables, 'amount'),
-                    'giro_utang_cair' => $this->sum($clearedGiroPayables, 'amount'),
+                    'giro_piutang_cair' => $giroReceivableCairAmount,
+                    'giro_utang_cair' => $giroPayableCairAmount,
                     'total' => $bankFreshMoney,
                 ],
                 'giro' => [
                     'receivable_cair' => $giroReceivableCairAmount,
                     'payable_cair' => $giroPayableCairAmount,
-                    'new_receivable_cair_bank' => $this->sum($clearedGiroReceivables, 'amount'),
-                    'new_payable_cair_bank' => $this->sum($clearedGiroPayables, 'amount'),
-                    'date_basis' => 'clearing_date',
+                    'new_receivable_cair_bank' => $giroReceivableCairAmount,
+                    'new_payable_cair_bank' => $giroPayableCairAmount,
+                    'date_basis' => 'manual_payment_date',
                     'as_of_date' => $closingDate,
                 ],
                 'bonus' => [
@@ -297,15 +293,15 @@ class DailyClosingCalculator
                     'purchase_bonus_value' => $this->purchaseBonusRows($purchaseBonusSource),
                     'sales_cash_transfer' => $this->salesRows($cashOfficeSales, $cashRouteSales, false),
                     'sales_credit_giro' => $this->salesRows($deferredOfficeSales, $deferredRouteSales, false),
-                    'giro_receivable_cair' => $this->giroRows($giroReceivables, 'Giro Piutang Cair'),
-                    'giro_payable_cair' => $this->giroRows($giroPayables, 'Giro Utang Cair'),
+                    'giro_receivable_cair' => $this->giroPaymentRows($giroReceivables, 'Giro Piutang Cair'),
+                    'giro_payable_cair' => $this->giroPaymentRows($giroPayables, 'Giro Utang Cair'),
                     'bank_settlements' => array_merge(
                         $this->paymentRows($bankTransferReceivables),
                         $this->paymentRows($bankTransferPayables)
                     ),
                     'bank_giro_cair' => array_merge(
-                        $this->giroHoldRows($clearedGiroReceivables, 'Giro Piutang Cair'),
-                        $this->giroHoldRows($clearedGiroPayables, 'Giro Utang Cair')
+                        $this->giroPaymentRows($giroReceivables, 'Giro Piutang Cair'),
+                        $this->giroPaymentRows($giroPayables, 'Giro Utang Cair')
                     ),
                     'sales_expenses' => $this->salesExpenseRows($salesExpenses),
                     'retur_damage_loss' => $this->returDamageRows($damagedReturnItems),
@@ -334,13 +330,11 @@ class DailyClosingCalculator
                     'income' => [
                         'sales_cash_excluding_transfer',
                         'receivable_payments',
-                        'giro_receivable_cair',
                         'sales_expenses',
                     ],
                     'expense' => [
                         'purchases_cash_transfer',
                         'payable_payments',
-                        'giro_payable_cair',
                         'operational_expenses',
                         'other_expenses',
                     ],
@@ -356,8 +350,7 @@ class DailyClosingCalculator
                     ],
                     'bank_only' => [
                         'pelunasan_transfer',
-                        'pelunasan_giro_on_clearing_date',
-                        'original_giro_on_clearing_date',
+                        'manual_giro_payments',
                     ],
                     'information_only' => [
                         'purchases_credit_giro',
@@ -612,57 +605,16 @@ class DailyClosingCalculator
             ->all();
     }
 
-    private function clearedGiroBalances(string $accountType, string $closingDate): Collection
+    private function giroPaymentRows(Collection $payments, string $type): array
     {
-        return FinancialBalance::query()
-            ->where('account_type', $accountType)
-            ->whereRaw('LOWER(TRIM(payment_type)) = ?', ['giro'])
-            ->whereDoesntHave('giroHolds')
-            ->whereNotNull('due_date')
-            ->where('due_date', '>=', $closingDate)
-            ->where('due_date', '<', CarbonImmutable::parse($closingDate)->addDay()->toDateString())
-            ->where('remaining_amount', '>', 0)
-            ->orderBy('due_date')
-            ->orderBy('source_code')
-            ->get();
-    }
-
-    private function clearedGiroHolds(string $accountType, string $closingDate): Collection
-    {
-        return GiroHold::with('financialBalance')
-            ->where('account_type', $accountType)
-            ->where('clearing_date', '>=', $closingDate)
-            ->where('clearing_date', '<', CarbonImmutable::parse($closingDate)->addDay()->toDateString())
-            ->orderBy('clearing_date')
-            ->orderBy('id')
-            ->get();
-    }
-
-    private function giroRows(Collection $balances, string $type): array
-    {
-        return $balances
-            ->map(fn (FinancialBalance $balance) => $this->detailRow(
-                $balance->source_code,
-                $balance->due_date,
-                $balance->party_name ?: '-',
+        return $payments
+            ->map(fn (GiroHoldPayment $payment) => $this->detailRow(
+                $payment->giroHold?->financialBalance?->source_code ?: $payment->giroHold?->no_giro,
+                $payment->tanggal_pelunasan,
+                $payment->giroHold?->financialBalance?->party_name ?: '-',
                 $type,
-                (int) $balance->remaining_amount,
-                'Status Giro: Cair'
-            ))
-            ->values()
-            ->all();
-    }
-
-    private function giroHoldRows(Collection $holds, string $type): array
-    {
-        return $holds
-            ->map(fn (GiroHold $hold) => $this->detailRow(
-                $hold->financialBalance?->source_code ?: $hold->no_giro,
-                $hold->clearing_date,
-                $hold->financialBalance?->party_name ?: '-',
-                $type,
-                (int) $hold->amount,
-                trim('No Giro: '.($hold->no_giro ?: '-').' · '.($hold->origin_type === 'pelunasan' ? 'Pelunasan Kredit' : 'Giro transaksi'))
+                (int) $payment->amount,
+                trim('No Giro: '.($payment->giroHold?->no_giro ?: '-').' · '.($payment->nama_user ?: 'Pengguna tidak diketahui').($payment->keterangan ? ' · '.$payment->keterangan : ''))
             ))
             ->values()
             ->all();

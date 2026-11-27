@@ -83,7 +83,7 @@ class DashboardController extends Controller
             ->orderBy('transaction_date')
             ->orderBy('id')
             ->limit(5)
-            ->get(['id', 'source_code', 'due_date', 'remaining_amount']);
+            ->get(['id', 'source_code', 'due_date', 'remaining_amount', 'distributor_id']);
         $piutangJatuhTempo = FinancialBalance::query()
             ->where('account_type', FinancialBalance::TYPE_RECEIVABLE)
             ->whereIn('source_type', [
@@ -97,7 +97,7 @@ class DashboardController extends Controller
             ->orderBy('transaction_date')
             ->orderBy('id')
             ->limit(5)
-            ->get(['id', 'source_code', 'due_date', 'remaining_amount']);
+            ->get(['id', 'source_code', 'due_date', 'remaining_amount', 'outlet_id']);
 
         return view('dashboard', compact(
             'period',

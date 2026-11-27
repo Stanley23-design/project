@@ -44,9 +44,9 @@
     $creditDays = $isEdit && $penjualanSales->tgl_cairkredit
         ? max(0, (int) $penjualanSales->tanggal_penjualan->diffInDays($penjualanSales->tgl_cairkredit, false))
         : 0;
-    $giroDays = $isEdit && $penjualanSales->tgl_cairgiro
-        ? max(0, (int) $penjualanSales->tanggal_penjualan->diffInDays($penjualanSales->tgl_cairgiro, false))
-        : 0;
+    $giroDate = $isEdit && $penjualanSales->tgl_cairgiro
+        ? $penjualanSales->tgl_cairgiro->format('Y-m-d')
+        : now()->toDateString();
 @endphp
 
 <div class="container py-5">
@@ -95,6 +95,12 @@
                         <label class="form-label">No Faktur</label>
                         <input type="text" name="kd_nota_p" class="form-control" value="{{ old('kd_nota_p', $isEdit ? $penjualanSales->kd_nota_p : $kdNotaP) }}" readonly required>
                     </div>
+                    @unless($isEdit)
+                        <div class="col-md-3">
+                            <label class="form-label">Kode Nota Manual (Opsional)</label>
+                            <input type="text" name="kode_nota_manual" class="form-control" value="{{ old('kode_nota_manual') }}" maxlength="25" autocomplete="off">
+                        </div>
+                    @endunless
                     <div class="col-md-3">
                         <label class="form-label">Tanggal Penjualan</label>
                         <input type="datetime-local" name="tanggal_penjualan" class="form-control" value="{{ $transactionDate }}" required>
@@ -190,8 +196,8 @@
                     <div class="col-md-3 d-none" id="creditDaysGroup"><label class="form-label">Hari Kredit</label><input type="number" name="hari_cair_kredit" class="form-control" value="{{ old('hari_cair_kredit', $creditDays) }}" min="0"></div>
                     <div class="col-md-3 d-none" id="giroDaysGroup">
                         <label class="form-label">Hari Cair Giro</label>
-                        <input type="number" name="hari_cair_giro" id="giroDaysInput" class="form-control" value="{{ old('hari_cair_giro', $giroDays) }}" min="0" placeholder="Masukkan jumlah hari">
-                        <small class="text-muted">Contoh: 30 hari dari hari ini</small>
+                        <input type="date" name="hari_cair_giro" id="giroDaysInput" class="form-control" value="{{ old('hari_cair_giro', $giroDate) }}">
+                        <small class="text-muted">Pilih tanggal pencairan Giro.</small>
                     </div>
                     <div class="col-md-3 d-none" id="noGiroGroup">
                         <label class="form-label">Nomor Giro</label>
@@ -609,20 +615,13 @@
         updateIncentiveInfo();
     }
     function updateGiroDate() {
-        const dateInput = document.querySelector('input[name="tanggal_penjualan"]');
-        const daysInput = document.getElementById('giroDaysInput');
+        const clearingDateInput = document.getElementById('giroDaysInput');
         const giroDateInput = document.getElementById('giroDateInput');
-        const datePart = dateInput?.value?.split('T')[0];
-        if (!datePart || !daysInput || !giroDateInput) {
+        if (!clearingDateInput || !giroDateInput) {
             if (giroDateInput) giroDateInput.value = '';
             return;
         }
-
-        const [year, month, day] = datePart.split('-').map(Number);
-        const date = new Date(year, month - 1, day);
-        date.setDate(date.getDate() + Number.parseInt(daysInput.value || '0', 10));
-        const pad = value => String(value).padStart(2, '0');
-        giroDateInput.value = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+        giroDateInput.value = clearingDateInput.value;
     }
     function updateIncentiveInfo() {
         const enabled = document.getElementById('incentiveEnabled').value === '1';

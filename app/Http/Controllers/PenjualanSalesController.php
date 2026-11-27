@@ -55,6 +55,9 @@ class PenjualanSalesController extends Controller
         }
         $route = TblBarangkeluar::find((int) $request->input('route_id'));
         $outlets = Outlet::with(['statusOutlet', 'wilayah']);
+        if ($page === 'penjualan_sales_input') {
+            $outlets->active();
+        }
         if (!$route) {
             $outlets->whereRaw('1 = 0');
         } elseif ($route->ID_WILAYAH) {
@@ -89,7 +92,7 @@ class PenjualanSalesController extends Controller
             }
         }
         $routes = $this->availableRoutes()->whereKey($routeId ?: 0)->get();
-        $outletsQuery = Outlet::with(['statusOutlet', 'wilayah']);
+        $outletsQuery = Outlet::active()->with(['statusOutlet', 'wilayah']);
         if ($returnOnlyMode) {
             $outletsQuery->where('id_wilayah', $resaleProcess->returBarang->barangKeluar->ID_WILAYAH ?? 0)
                 ->whereKey(old('outlet_id', $resaleProcess->returBarang->outlet_id));
@@ -192,6 +195,11 @@ class PenjualanSalesController extends Controller
             })
             ->orderBy('id')
             ->get();
+        $normalItems = $barangKeluar->items;
+        if (!$editSale) {
+            $normalItems = $normalItems->reject(fn ($item) => $item->barang?->is_active === false);
+            $returItems = $returItems->reject(fn ($item) => $item->barang?->is_active === false);
+        }
 
         return response()->json([
             'id' => $barangKeluar->id,
@@ -203,7 +211,7 @@ class PenjualanSalesController extends Controller
             'supir' => $barangKeluar->supir?->nama_karyawan ?? '-',
             'helper' => $barangKeluar->helper?->nama_karyawan ?? '-',
             'no_plat' => $barangKeluar->NO_PLAT ?? '-',
-            'items' => $resaleProcess ? collect() : $barangKeluar->items->map(function (TblBarangkeluarItem $line) use ($oldNormalByLine) {
+            'items' => $resaleProcess ? collect() : $normalItems->map(function (TblBarangkeluarItem $line) use ($oldNormalByLine) {
                 $snapshot = $line->INFO_BARANG ?? [];
                 $unit = strtolower($line->JENIS);
 
@@ -246,8 +254,12 @@ class PenjualanSalesController extends Controller
 
     public function store(Request $request)
     {
+        $manualCode = $request->input('kode_nota_manual');
+        $request->merge(['kode_nota_manual' => is_string($manualCode) ? trim($manualCode) : $manualCode]);
+
         $validated = $request->validate([
             'kd_nota_p' => 'required|string|max:25|unique:penjualan_sales,kd_nota_p',
+            'kode_nota_manual' => 'nullable|string|max:25|unique:penjualan_sales,kd_nota_p',
             'barang_keluar_id' => 'required|integer|exists:tbl_barangkeluar,id',
             'tanggal_penjualan' => 'required|date',
             'outlet_id' => 'required|integer|exists:outlets,id',
@@ -267,7 +279,7 @@ class PenjualanSalesController extends Controller
             'ppn' => 'nullable|numeric|min:0|max:100',
             'insentif_enabled' => 'nullable|boolean',
             'hari_cair_kredit' => 'nullable|integer|min:0',
-            'hari_cair_giro' => 'nullable|integer|min:0',
+            'hari_cair_giro' => 'nullable|date_format:Y-m-d',
             'no_giro' => 'nullable|string|max:100',
             'keterangan' => 'nullable|string|max:1000',
             'bonus' => 'nullable|array',
@@ -281,6 +293,11 @@ class PenjualanSalesController extends Controller
             'retur_items.*.disc_1' => 'nullable|numeric|min:0|max:100',
             'retur_items.*.disc_2' => 'nullable|numeric|min:0|max:100',
         ]);
+
+        if (!in_array($validated['kode_nota_manual'] ?? null, [null, ''], true)) {
+            $validated['kd_nota_p'] = $validated['kode_nota_manual'];
+        }
+        unset($validated['kode_nota_manual']);
 
         $paymentName = JenisPembayaran::findOrFail($validated['jenis_pembayaran_id'])->nama_jenis;
         $validated['no_giro'] = app(FinancialBalanceService::class)
@@ -397,6 +414,9 @@ class PenjualanSalesController extends Controller
 
             foreach ($requestedByLine as $lineId => $qty) {
                 $line = $routeLines->get($lineId);
+                if ($line->barang) {
+                    \App\Services\MasterDataUsage::requireActive($line->barang, 'items');
+                }
                 if ((int) $line->SISA_QTY < $qty) {
                     $name = $line->barang?->nama_barang
                         ?? ($line->INFO_BARANG['nama_barang'] ?? 'Barang');
@@ -427,6 +447,9 @@ class PenjualanSalesController extends Controller
 
             foreach ($returRequestedByItem as $itemId => $qty) {
                 $item = $returProcessItems->get($itemId);
+                if ($item->barang) {
+                    \App\Services\MasterDataUsage::requireActive($item->barang, 'retur_items');
+                }
                 $process = $item?->process;
                 $available = (int) $item->qty
                     - (int) $item->qty_terjual
@@ -530,7 +553,7 @@ class PenjualanSalesController extends Controller
                     ? $transactionDate->copy()->addDays((int) ($validated['hari_cair_kredit'] ?? 0))->toDateString()
                     : null,
                 'tgl_cairgiro' => Str::contains($paymentName, 'giro')
-                    ? $transactionDate->copy()->addDays((int) ($validated['hari_cair_giro'] ?? 0))->toDateString()
+                    ? ($validated['hari_cair_giro'] ?? null)
                     : null,
                 'tgl_lunas' => $isPaid ? now() : null,
                 'sts_lunas' => $isPaid,
@@ -901,7 +924,7 @@ class PenjualanSalesController extends Controller
             'ppn' => 'nullable|numeric|min:0|max:100',
             'insentif_enabled' => 'nullable|boolean',
             'hari_cair_kredit' => 'nullable|integer|min:0',
-            'hari_cair_giro' => 'nullable|integer|min:0',
+            'hari_cair_giro' => 'nullable|date_format:Y-m-d',
             'no_giro' => 'nullable|string|max:100',
             'keterangan' => 'nullable|string|max:1000',
             'bonus' => 'nullable|array',
@@ -960,7 +983,7 @@ class PenjualanSalesController extends Controller
                     'barang_keluar_id' => 'Penjualan tidak dapat diedit setelah Barang Keluar di-closing atau dibatalkan.',
                 ]);
             }
-            $this->assertOutletMatchesRoute((int) $validated['outlet_id'], $route);
+            $this->assertOutletMatchesRoute((int) $validated['outlet_id'], $route, (int) $sale->outlet_id !== (int) $validated['outlet_id']);
 
             $balance = FinancialBalance::query()
                 ->where('account_type', FinancialBalance::TYPE_RECEIVABLE)
@@ -1164,7 +1187,7 @@ class PenjualanSalesController extends Controller
                     ? $transactionDate->copy()->addDays((int) ($validated['hari_cair_kredit'] ?? 0))->toDateString()
                     : null,
                 'tgl_cairgiro' => Str::contains($paymentName, 'giro')
-                    ? $transactionDate->copy()->addDays((int) ($validated['hari_cair_giro'] ?? 0))->toDateString()
+                    ? ($validated['hari_cair_giro'] ?? null)
                     : null,
                 'tgl_lunas' => $isPaid ? ($sale->tgl_lunas ?? now()) : null,
                 'sts_lunas' => $isPaid,
@@ -1449,9 +1472,12 @@ class PenjualanSalesController extends Controller
         }
     }
 
-    private function assertOutletMatchesRoute(int $outletId, TblBarangkeluar $route): void
+    private function assertOutletMatchesRoute(int $outletId, TblBarangkeluar $route, bool $requireActive = true): void
     {
         $outlet = Outlet::query()->lockForUpdate()->findOrFail($outletId);
+        if ($requireActive) {
+            \App\Services\MasterDataUsage::requireActive($outlet, 'outlet_id');
+        }
 
         if ((int) $outlet->id_wilayah !== (int) $route->ID_WILAYAH) {
             throw ValidationException::withMessages([

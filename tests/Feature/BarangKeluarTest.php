@@ -195,6 +195,7 @@ it('moves stock to barang keluar and reconciles it through closing and cancellat
         ->and($record->fresh()->kekuranganBarang->status)->toBe(KekuranganBarang::STATUS_CANCELLED);
 });
 
+
 it('edits outgoing quantities and adds barang without physical return input', function () {
     $context = barangKeluarTestContext();
 

@@ -21,13 +21,13 @@
 
     .office-sales-table th,
     .office-sales-table td {
-        padding: .55rem .45rem;
-        font-size: calc(.82rem + 1px);
+        padding: .45rem .4rem;
     }
 
-    .office-sales-table th {
-        font-size: calc(.78rem + 1px);
-        white-space: nowrap;
+    @media screen {
+        table.table.office-sales-table > :not(caption) > * > * {
+            font-size: .875rem !important;
+        }
     }
 
     .office-sales-table .btn {
@@ -131,7 +131,7 @@
         <div class="card-body p-0">
             <form id="multi-print-form" method="GET" action="{{ route('penjualan_kantor.print') }}" target="_blank">
                 <div class="table-responsive">
-                    <table class="table table-hover table-striped align-middle mb-0 office-sales-table">
+                    <table class="table table-hover table-striped align-middle text-nowrap mb-0 office-sales-table">
                         <thead class="table-dark">
                             <tr class="text-center">
                             <th class="text-center" style="width: 42px;">
@@ -139,11 +139,11 @@
                             </th>
                             <th>No Transaksi</th>
                             <th>Tanggal Penjualan</th>
-                            <th>Outlet</th>
-                            <th>Jumlah Item</th>
+                            <th class="w-100">Outlet</th>
+                            <th>Pembayaran</th>
                             <th>Grand Total</th>
                             <th>Status Pelunasan</th>
-                            <th width="190">Aksi</th>
+                            <th>Aksi</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -192,7 +192,7 @@
                                 </td>
                                 <td>{{ $record->tanggal_penjualan?->format('d/m/Y H:i') }}</td>
                                 <td class="text-start">{{ $record->outlet->nama_outlet ?? '-' }}</td>
-                                <td>{{ count($record->items ?? []) }} item</td>
+                                <td>{{ $record->tblPenjualankantor?->jenisPembayaran?->nama_jenis ?? '-' }}</td>
                                 <td class="fw-semibold">Rp {{ number_format((int) $record->grand_total, 0, ',', '.') }},-</td>
                                 <td><span class="badge {{ $paymentStatus[1] }}">{{ $paymentStatus[0] }}</span></td>
                                 <td>

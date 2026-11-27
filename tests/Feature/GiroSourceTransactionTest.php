@@ -98,7 +98,7 @@ function giroSourcePayment(string $name = 'Giro'): JenisPembayaran
 
 function giroSourcePayload(string $source, array $context, int $paymentId, ?string $noGiro = null): array
 {
-    $common = ['jenis_pembayaran_id' => $paymentId, 'hari_cair_giro' => 5];
+    $common = ['jenis_pembayaran_id' => $paymentId, 'hari_cair_giro' => now()->addDays(5)->toDateString()];
     if ($noGiro !== null) {
         $common['no_giro'] = $noGiro;
     }
@@ -170,8 +170,9 @@ it('requires a nonblank giro number for each original giro transaction', functio
 it('records the giro number and full original balance for each source transaction', function (string $source) {
     $context = giroSourceContext();
     $payment = giroSourcePayment('  gIrO  ');
+    $payload = giroSourcePayload($source, $context, $payment->id, '  GIRO-ORIGINAL-1  ');
 
-    postGiroSource($source, giroSourcePayload($source, $context, $payment->id, '  GIRO-ORIGINAL-1  '), $context)
+    postGiroSource($source, $payload, $context)
         ->assertSessionHasNoErrors();
 
     $sourceType = match ($source) {
@@ -184,7 +185,8 @@ it('records the giro number and full original balance for each source transactio
 
     expect($hold->no_giro)->toBe('GIRO-ORIGINAL-1')
         ->and($hold->amount)->toBe($balance->remaining_amount)
-        ->and($hold->clearing_date->toDateString())->toBe($balance->due_date->toDateString());
+        ->and($hold->clearing_date->toDateString())->toBe($payload['hari_cair_giro'])
+        ->and($balance->due_date->toDateString())->toBe($payload['hari_cair_giro']);
 })->with(['purchase', 'office', 'sales']);
 
 it('leaves non-giro source transactions valid without a giro number', function (string $source) {
@@ -201,13 +203,16 @@ it('clears a zero-day original giro on its issue date for each source transactio
     $context = giroSourceContext();
     $payment = giroSourcePayment('gIrO');
     $payload = giroSourcePayload($source, $context, $payment->id, 'GIRO-ZERO-DAY');
-    $payload['hari_cair_giro'] = 0;
+    $payload['hari_cair_giro'] = now()->toDateString();
+    if (in_array($source, ['office', 'sales'], true)) {
+        $payload['tanggal_penjualan'] = now()->format('Y-m-d H:i:s');
+    }
 
     postGiroSource($source, $payload, $context)->assertSessionHasNoErrors();
 
     $hold = GiroHold::sole();
     expect($hold->clearing_date->toDateString())->toBe($hold->issued_at->toDateString())
-        ->and($hold->statusAt($hold->issued_at))->toBe(GiroHold::STATUS_CAIR);
+        ->and($hold->statusAt($hold->issued_at))->toBe(GiroHold::STATUS_HOLD);
 })->with(['purchase', 'office', 'sales']);
 
 it('renders a nomor giro field on all three source transaction forms', function (string $source) {

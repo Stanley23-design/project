@@ -132,7 +132,7 @@ it('deducts selected pack and pcs stock for an office sale and its bonus', funct
         ->assertSee('Barang Kantor Pack')
         ->assertSee('Bonus Kantor Pcs')
         ->assertSee('Informasi Pembayaran')
-        ->assertSee('Terima Retur')
+        ->assertSee('Sisa Nilai Tagihan')
         ->assertSee('Cetak');
 
     $this->actingAs($context['user'])
@@ -269,7 +269,7 @@ it('edits an office sale and reconciles regular and bonus master stock', functio
     $this->actingAs($context['user'])
         ->get(route('penjualan_kantor.show', $sale))
         ->assertOk()
-        ->assertSee('Edit Nota')
+        ->assertSee('Edit')
         ->assertSee(route('penjualan_kantor.edit', $sale), false);
     $this->actingAs($context['user'])
         ->get(route('penjualan_kantor.edit', $sale))
@@ -324,14 +324,14 @@ it('edits an office sale and reconciles regular and bonus master stock', functio
         ->firstOrFail();
     expect($sale->items)->toHaveCount(2)
         ->and($sale->items[0]['qty'])->toBe(4)
-        ->and($sale->grand_total)->toBe(510)
+        ->and($sale->grand_total)->toBe(512)
         ->and($context['mainProduct']->fresh()->stok_sub)->toBe(1)
         ->and($context['bonusProduct']->fresh()->stok_super_sub)->toBe(3)
         ->and($context['bonusProduct']->fresh()->qtystok)->toBe(3)
         ->and($ledger->bonus)->toHaveCount(2)
         ->and($ledger->keterangan)->toBe('Hasil edit kantor')
-        ->and($balance->original_amount)->toBe(510)
-        ->and($balance->paid_amount)->toBe(510)
+        ->and($balance->original_amount)->toBe(512)
+        ->and($balance->paid_amount)->toBe(512)
         ->and($balance->remaining_amount)->toBe(0);
 });
 
@@ -345,7 +345,7 @@ it('records an immediate office incentive only when the nota selects yes', funct
     $this->actingAs($context['user'])
         ->get(route('penjualan_kantor.create'))
         ->assertOk()
-        ->assertSee('Gunakan Insentif?')
+        ->assertSee('Gunakan Insentif')
         ->assertSee('name="insentif_enabled"', false);
 
     $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), [
@@ -431,12 +431,14 @@ it('records office credit incentive proportionally on every pelunasan date', fun
         'jenis' => FinancialBalance::TYPE_RECEIVABLE,
         'financial_balance_id' => $balance->id,
         'tanggal_pelunasan' => '2026-07-30 09:00:00',
+        'metode_pembayaran' => 'transfer',
         'total_bayar' => 100,
     ])->assertSessionHasNoErrors();
     $this->actingAs($context['user'])->post(route('pelunasan.store'), [
         'jenis' => FinancialBalance::TYPE_RECEIVABLE,
         'financial_balance_id' => $balance->id,
         'tanggal_pelunasan' => '2026-07-31 10:00:00',
+        'metode_pembayaran' => 'transfer',
         'pelunasan_penuh' => 1,
     ])->assertSessionHasNoErrors();
 
@@ -451,4 +453,61 @@ it('records office credit incentive proportionally on every pelunasan date', fun
         ->and($earnings[1]->earned_at->toDateString())->toBe('2026-07-31')
         ->and($earnings->sum('incentive_amount'))->toBe(6)
         ->and(Pelunasan::where('metode', Pelunasan::METHOD_PAYMENT)->count())->toBe(2);
+});
+it('uses an optional manual nota code for office sales and falls back to the generated code when blank', function () {
+    $context = officeUnitStockContext();
+    $payload = [
+        'kd_nota_beli' => 'PKN-PMD/1026-901',
+        'tanggal_penjualan' => '2026-10-24 10:00:00',
+        'outlet_id' => $context['outlet']->id,
+        'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [[
+            'barang_id' => $context['mainProduct']->id,
+            'nama_barang' => $context['mainProduct']->nama_barang,
+            'qty' => 1,
+            'jenis' => 'pack',
+            'harga_jual' => 150,
+        ]],
+    ];
+
+    $createResponse = $this->actingAs($context['user'])
+        ->get(route('penjualan_kantor.create'))
+        ->assertOk()
+        ->assertSee('name="kode_nota_manual"', false);
+    preg_match('/name="kd_nota_beli"[^>]*value="([^"]+)"/', $createResponse->getContent(), $generatedCodeMatch);
+    $generatedCode = html_entity_decode($generatedCodeMatch[1] ?? '', ENT_QUOTES);
+    expect($generatedCode)->not->toBe('');
+    $payload['kd_nota_beli'] = $generatedCode;
+
+    $this->actingAs($context['user'])
+        ->from(route('penjualan_kantor.create'))
+        ->post(route('penjualan_kantor.store'), $payload + [
+            'kode_nota_manual' => str_repeat('X', 256),
+        ])
+        ->assertSessionHasErrors('kode_nota_manual');
+    expect(PenjualanKantor::count())->toBe(0);
+
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), $payload + [
+        'kode_nota_manual' => '  OUTLET-INV-77  ',
+    ])->assertSessionHasNoErrors();
+
+    expect(PenjualanKantor::firstOrFail()->kd_nota_beli)->toBe('OUTLET-INV-77')
+        ->and(TblPenjualankantor::firstOrFail()->kd_nota_beli)->toBe('OUTLET-INV-77');
+    $stockAfterFirstSale = $context['mainProduct']->fresh()->stok_sub;
+
+    $this->actingAs($context['user'])
+        ->from(route('penjualan_kantor.create'))
+        ->post(route('penjualan_kantor.store'), array_replace($payload, [
+            'kode_nota_manual' => ' OUTLET-INV-77 ',
+        ]))
+        ->assertSessionHasErrors('kode_nota_manual');
+
+    expect(PenjualanKantor::count())->toBe(1)
+        ->and($context['mainProduct']->fresh()->stok_sub)->toBe($stockAfterFirstSale);
+
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), array_replace($payload, [
+        'kode_nota_manual' => '',
+    ]))->assertSessionHasNoErrors();
+
+    expect(PenjualanKantor::orderBy('id')->get()->last()->kd_nota_beli)->toBe($generatedCode);
 });

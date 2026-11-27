@@ -80,6 +80,37 @@
     margin: 0;
 }
 
+/* Smaller Outlet action buttons keep consecutive master rows compact. */
+.outlet-actions .btn {
+    padding: .125rem .5rem;
+    font-size: .75rem;
+    line-height: 1.25;
+}
+
+/* Keep form fields inside cards consistent across the application. */
+.card .form-control,
+.card .form-select {
+    border: 2px solid #6c757d;
+}
+
+.card .form-control:focus,
+.card .form-select:focus {
+    border-color: #0d6efd;
+}
+
+/* Select2 replaces searchable selects with a sibling control. */
+.card .select2-container .select2-selection--single,
+.card .select2-container .select2-selection--multiple {
+    border: 2px solid #6c757d !important;
+}
+
+.card .select2-container--focus .select2-selection--single,
+.card .select2-container--open .select2-selection--single,
+.card .select2-container--focus .select2-selection--multiple,
+.card .select2-container--open .select2-selection--multiple {
+    border-color: #0d6efd !important;
+}
+
 /* Keep every control inside a recap filter visually consistent. */
 .rekap-filter .form-control,
 .rekap-filter .form-select,

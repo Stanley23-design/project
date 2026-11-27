@@ -152,9 +152,6 @@
                                     <td class="text-center no-print">
                                         <div class="d-flex justify-content-center gap-1 flex-wrap">
                                             <a href="{{ route('biaya_operasional.show', $record) }}" class="btn btn-sm btn-outline-primary">Detail</a>
-                                            @if((int) $record->CLOSING !== \App\Models\TblBarangkeluar::STATUS_DIBATALKAN)
-                                                <a href="{{ route('biaya_operasional.create', ['barang_keluar_id' => $record->id]) }}" class="btn btn-sm btn-warning">Edit Biaya</a>
-                                            @endif
                                         </div>
                                     </td>
                                 </tr>

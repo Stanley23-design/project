@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\DailyClosing;
+use App\Models\Distributor;
+use App\Models\FinancialBalance;
 use App\Models\Outlet;
 use App\Models\PenjualanKantor;
 use App\Models\StatusOutlet;
@@ -36,3 +38,48 @@ it('summarizes popularity in SQL and loads only chart window closing columns', f
         ->and(array_column($popular, 'qty'))->toBe([60, 60]);
     expect(collect($queries)->filter(fn ($sql) => preg_match('/select \* from ["`]daily_closings["`]/i', $sql)))->toBeEmpty();
 });
+
+it('opens the clicked payable or receivable note from the dashboard in Pelunasan', function (string $accountType) {
+    $user = User::factory()->create(['is_admin' => true]);
+    if ($accountType === FinancialBalance::TYPE_PAYABLE) {
+        $partyId = Distributor::create(['nama_distributor' => 'Dashboard supplier', 'no_telp' => '08001'])->id;
+    } else {
+        $region = Wilayah::create(['nama_wilayah' => 'Dashboard customer region']);
+        $status = StatusOutlet::create(['nama_status_outlet' => 'Dashboard customer status']);
+        $partyId = Outlet::create(['nama_outlet' => 'Dashboard customer', 'no_telp' => '08002',
+            'id_wilayah' => $region->id, 'id_status_outlet' => $status->id])->id;
+    }
+
+    $balance = FinancialBalance::create([
+        'account_type' => $accountType,
+        'source_type' => $accountType === FinancialBalance::TYPE_PAYABLE
+            ? FinancialBalance::SOURCE_PURCHASE
+            : FinancialBalance::SOURCE_OFFICE_SALE,
+        'source_id' => 1,
+        'source_code' => $accountType === FinancialBalance::TYPE_PAYABLE ? 'PB-DASH-PAY' : 'PK-DASH-REC',
+        'party_name' => 'Dashboard party',
+        'payment_type' => 'Kredit',
+        'transaction_date' => '2026-10-21 09:00:00',
+        'due_date' => '2026-10-21',
+        'original_amount' => 1000,
+        'remaining_amount' => 1000,
+        'status' => FinancialBalance::STATUS_UNPAID,
+        $accountType === FinancialBalance::TYPE_PAYABLE ? 'distributor_id' : 'outlet_id' => $partyId,
+    ]);
+
+    $dashboard = $this->actingAs($user)->get(route('dashboard'))->assertOk();
+    $targetUrl = route('pelunasan.index', [
+        'jenis' => $accountType,
+        'party_id' => $partyId,
+        'financial_balance_id' => $balance->id,
+    ]);
+    $dashboard->assertSee($targetUrl);
+
+    $pelunasan = $this->get($targetUrl)->assertOk();
+    expect($pelunasan->viewData('partyId'))->toBe($partyId)
+        ->and($pelunasan->viewData('selectedBalance')?->id)->toBe($balance->id)
+        ->and($pelunasan->viewData('balances')->contains('id', $balance->id))->toBeTrue();
+})->with([
+    FinancialBalance::TYPE_PAYABLE,
+    FinancialBalance::TYPE_RECEIVABLE,
+]);

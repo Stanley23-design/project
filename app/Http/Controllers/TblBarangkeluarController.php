@@ -99,7 +99,7 @@ class TblBarangkeluarController extends Controller
             $query->where('id_status_karyawan', $helperStatus->id);
         })->orderBy('nama_karyawan')->get();
 
-        $barangs = Barang::orderBy('nama_barang')->get([
+        $barangs = Barang::active()->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
             'qtystok',
@@ -166,6 +166,7 @@ class TblBarangkeluarController extends Controller
                     ->whereKey($submittedItem['barang_id'])
                     ->lockForUpdate()
                     ->firstOrFail();
+                \App\Services\MasterDataUsage::requireActive($barang, "items.{$index}.barang_id");
 
                 $qty = (int) $submittedItem['qty'];
                 $stockColumn = $this->stockColumnForUnit($jenis);
@@ -488,6 +489,9 @@ class TblBarangkeluarController extends Controller
                 }
 
                 $delta = $newQty - $oldQty;
+                if ($delta !== 0) {
+                    \App\Services\MasterDataUsage::requireActive($barang, 'items');
+                }
                 $newSisa = $oldSisa + $delta;
                 if ($newSisa < 0) {
                     throw ValidationException::withMessages([
@@ -538,6 +542,7 @@ class TblBarangkeluarController extends Controller
                     ->lockForUpdate()
                     ->firstOrFail();
 
+                \App\Services\MasterDataUsage::requireActive($barang, 'items');
                 if (!$isClosed) {
                     $this->subtractProductStockFromWarehouse($barang, $unit, $qty);
                 }
@@ -744,7 +749,7 @@ class TblBarangkeluarController extends Controller
     {
         $term = trim((string) $request->get('term', ''));
 
-        $barangs = Barang::query()
+        $barangs = Barang::active()
             ->when($term !== '', function ($query) use ($term) {
                 $query->where('nama_barang', 'like', "%{$term}%");
             })

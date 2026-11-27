@@ -208,7 +208,7 @@ class KekuranganBarangController extends Controller
 
         $openItems = $kekuranganBarang->items->filter(fn ($item) => $item->remainingQuantity() > 0);
         $outlets = $type === KekuranganBarangResolution::TYPE_OUTLET_CHARGE
-            ? Outlet::with(['statusOutlet', 'wilayah'])->orderBy('nama_outlet')->get()
+            ? Outlet::active()->with(['statusOutlet', 'wilayah'])->orderBy('nama_outlet')->get()
             : collect();
         $referencePreview = $this->nextProcessReferenceCode($type);
 
@@ -239,7 +239,7 @@ class KekuranganBarangController extends Controller
             'outlet_id' => [
                 'nullable',
                 'integer',
-                'exists:outlets,id',
+                Rule::exists('outlets', 'id')->where('is_active', true),
                 Rule::requiredIf(fn () => $request->input('resolution_type') === KekuranganBarangResolution::TYPE_OUTLET_CHARGE),
             ],
             'items' => 'required|array|min:1',
@@ -285,6 +285,10 @@ class KekuranganBarangController extends Controller
             }
 
             $type = $validated['resolution_type'];
+            if ($type === KekuranganBarangResolution::TYPE_OUTLET_CHARGE) {
+                $outlet = Outlet::lockForUpdate()->findOrFail($validated['outlet_id']);
+                \App\Services\MasterDataUsage::requireActive($outlet, 'outlet_id');
+            }
             $salesId = in_array($type, [
                 KekuranganBarangResolution::TYPE_SALES_CHARGE,
                 KekuranganBarangResolution::TYPE_OUTLET_CHARGE,

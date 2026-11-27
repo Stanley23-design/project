@@ -1,5 +1,6 @@
 <x-app-layout>
 
+@php($canActivate = auth()->user()->isAdmin())
 <div class="container py-5">
 
     <div class="d-flex justify-content-between align-items-center mb-3">
@@ -7,7 +8,7 @@
             <h2 class="fw-bold text-primary mb-0">📦 Data Barang</h2>
         </div>
 
-        <div class="d-flex flex-column align-items-end gap-2">
+        <div class="d-flex gap-2 flex-wrap justify-content-end">
             <button class="btn btn-primary"
                 data-bs-toggle="modal"
                 data-bs-target="#addModal">
@@ -19,6 +20,9 @@
                 data-bs-toggle="modal"
                 data-bs-target="#returStockModal">
                 ↪ Kirim ke Retur Stok
+            </button>
+            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#inactiveMasterModal">
+                Barang Nonaktif
             </button>
         </div>
     </div>
@@ -52,6 +56,9 @@
             {{ session('error') }}
         </div>
     @endif
+
+    @error('is_active')<div class="alert alert-danger" role="alert">{{ $message }}</div>@enderror
+    @error('barang')<div class="alert alert-danger" role="alert">{{ $message }}</div>@enderror
 
     <div class="card shadow border-0">
         <div class="card-body p-0">
@@ -109,6 +116,16 @@
                                         data-bs-target="#editModal{{ $barang->id }}">
                                         ✏️ Edit
                                     </button>
+
+                                    @if($canActivate)
+                                        <form action="{{ route('barang.aktivasi', $barang->id) }}" method="POST"
+                                            onsubmit="return confirm('Nonaktifkan barang ini? Riwayat transaksi tetap tersimpan.')">
+                                            @csrf
+                                            @method('PATCH')
+                                            <input type="hidden" name="is_active" value="0">
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary">Nonaktifkan</button>
+                                        </form>
+                                    @endif
 
                                     <form action="{{ route('barang.destroy', $barang->id) }}"
                                         method="POST"
@@ -473,4 +490,5 @@
     updateAvailableStock();
 })();
 </script>
+<x-inactive-master-modal title="Barang Nonaktif" :endpoint="route('barang.inactive')" />
 </x-app-layout>

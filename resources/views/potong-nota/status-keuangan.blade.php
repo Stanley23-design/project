@@ -20,17 +20,22 @@
 @if($isReceivable)
     <style>
         .wilayah-filter .select2-container { width: 100% !important; }
-        .wilayah-filter .select2-selection--multiple {
+        .wilayah-filter .select2-selection--multiple,
+        .wilayah-filter .select2-selection--single {
             min-height: 38px;
             border: 2px solid #6c757d !important;
             border-radius: .375rem;
             padding: 2px 6px;
         }
         .wilayah-filter .select2-container--focus .select2-selection--multiple,
-        .wilayah-filter .select2-container--open .select2-selection--multiple {
+        .wilayah-filter .select2-container--open .select2-selection--multiple,
+        .wilayah-filter .select2-container--focus .select2-selection--single,
+        .wilayah-filter .select2-container--open .select2-selection--single {
             border-color: #0d6efd !important;
         }
         .wilayah-filter .select2-selection__choice { margin-top: 3px !important; }
+        .wilayah-filter .select2-selection--single .select2-selection__rendered { line-height: 30px; }
+        .wilayah-filter .select2-selection--single .select2-selection__arrow { height: 36px; }
         .wilayah-filter .select2-search--inline .select2-search__field {
             margin-top: 4px;
             min-height: 24px;
@@ -86,8 +91,11 @@
                 </div>
                 @if($isReceivable)
                     <div class="col-lg-4 col-md-6 wilayah-filter">
-                        <label for="wilayah_ids" class="form-label">Wilayah (maksimal 2)</label>
-                        <select id="wilayah_ids" name="wilayah_ids[]" class="form-select" multiple>
+                        <label for="wilayah_ids" class="form-label">Wilayah{{ $isGiroPage ? ' (maksimal 2)' : '' }}</label>
+                        <select id="wilayah_ids" name="wilayah_ids[]" class="form-select" @if($isGiroPage) multiple @endif>
+                            @if(!$isGiroPage)
+                                <option value="">-- Semua Wilayah --</option>
+                            @endif
                             @foreach($wilayahs as $wilayah)
                                 <option value="{{ $wilayah->id }}" @selected(in_array((int) $wilayah->id, $filters['wilayah_ids'] ?? [], true))>
                                     {{ $wilayah->nama_wilayah }}
@@ -164,7 +172,7 @@
                                 <th>Tanggal</th>
                                 @if($isGiroPage)
                                     <th class="text-end">Total Awal</th>
-                                    <th class="text-end">Potong Nota</th>
+                                    <th class="text-end">Sudah Cair</th>
                                     <th class="text-end">Sisa</th>
                                     <th>No Giro</th>
                                     <th>Tanggal Cair Giro</th>
@@ -195,7 +203,7 @@
                                     <td>{{ $record->transaction_date?->format('d/m/Y') }}</td>
                                     @if($isGiroPage)
                                         <td class="text-end text-nowrap pelunasan-amount">Rp {{ number_format($record->original_amount, 0, ',', '.') }}</td>
-                                        <td class="text-end text-nowrap text-primary pelunasan-amount">Rp {{ number_format($record->deduction_amount, 0, ',', '.') }}</td>
+                                        <td class="text-end text-nowrap text-success pelunasan-amount">Rp {{ number_format($record->paid_amount, 0, ',', '.') }}</td>
                                         <td class="text-end text-nowrap fw-bold text-danger pelunasan-amount">Rp {{ number_format($record->remaining_amount, 0, ',', '.') }}</td>
                                         <td>{{ $record->no_giro ?: '-' }}</td>
                                         <td>{{ $record->due_date?->format('d/m/Y') ?? '-' }}</td>
@@ -209,10 +217,13 @@
                                         <td><span class="badge {{ $statusStyles[$record->status] ?? 'bg-secondary' }}">{{ ucwords(str_replace('_', ' ', $record->status)) }}</span></td>
                                     @endif
                                     <td>
-                                        <div class="d-flex gap-1 flex-wrap">
+                                        <div class="d-flex gap-1 flex-nowrap">
                                             <a href="{{ route('pelunasan.show', $record) }}" class="btn btn-sm btn-outline-primary">Detail</a>
                                             @if(!$isGiroPage && $record->remaining_amount > 0)
                                                 <a href="{{ route('pelunasan.index', ['jenis' => $type, 'party_id' => $isReceivable ? $record->outlet_id : $record->distributor_id, 'financial_balance_id' => $record->id]) }}" class="btn btn-sm btn-outline-success">Bayar</a>
+                                            @endif
+                                            @if($isGiroPage && $record->remaining_amount > 0)
+                                                <a href="{{ route('pelunasan.giro_payment.create', array_merge(\Illuminate\Support\Arr::except(request()->query(), ['giro_hold_id', 'financialBalance', 'accountType']), ['accountType' => $type, 'financialBalance' => $record->id], $record->giro_hold_id ? ['giro_hold_id' => $record->giro_hold_id] : [])) }}" class="btn btn-sm btn-outline-success">Bayar</a>
                                             @endif
                                         </div>
                                     </td>
@@ -227,6 +238,65 @@
         </div>
     </div>
 
+    @if($isReceivable && !$isGiroPage && count($filters['wilayah_ids'] ?? []) === 1)
+        <div class="card shadow border-0 mt-3">
+            <div class="card-body">
+                <button type="button" class="btn btn-outline-primary" id="toggle-manual-nota">
+                    {{ !empty($filters['manual_nota']) ? 'Tutup Tambah Nota' : '+ Tambah Nota' }}
+                </button>
+                <form method="GET" action="{{ route($routeName) }}" class="row g-3 align-items-end mt-1" id="manual-nota-form">
+                    @foreach(['search', 'from_date', 'to_date', 'per_page'] as $filterName)
+                        @if(isset($filters[$filterName]) && $filters[$filterName] !== '')
+                            <input type="hidden" name="{{ $filterName }}" value="{{ $filters[$filterName] }}">
+                        @endif
+                    @endforeach
+                    @foreach($filters['status'] ?? [] as $statusValue)
+                        <input type="hidden" name="status[]" value="{{ $statusValue }}">
+                    @endforeach
+                    @foreach($filters['wilayah_ids'] as $wilayahId)
+                        <input type="hidden" name="wilayah_ids[]" value="{{ $wilayahId }}">
+                    @endforeach
+                    @php
+                        $manualNotaValues = $filters['manual_nota'] ?? [];
+                        if (empty($manualNotaValues)) $manualNotaValues = [''];
+                    @endphp
+                    <div class="col-12" id="manual-nota-fields" @if(empty($filters['manual_nota'])) hidden @endif>
+                        <label class="form-label">Kode Nota dari Wilayah Lain</label>
+                        <div id="manual-nota-inputs" class="d-flex flex-column gap-2">
+                            @foreach($manualNotaValues as $manualNotaValue)
+                                <div class="row g-2 align-items-center" data-manual-nota-row>
+                                    <div class="col-md-6">
+                                        <input type="text" name="manual_nota[]" class="form-control" maxlength="100" value="{{ $manualNotaValue }}" placeholder="Masukkan kode nota" aria-label="Kode nota tambahan">
+                                    </div>
+                                    <div class="col-auto">
+                                        <button type="button" class="btn btn-outline-danger remove-manual-nota">Hapus</button>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                        <template id="manual-nota-row-template">
+                            <div class="row g-2 align-items-center" data-manual-nota-row>
+                                <div class="col-md-6">
+                                    <input type="text" name="manual_nota[]" class="form-control" maxlength="100" placeholder="Masukkan kode nota" aria-label="Kode nota tambahan">
+                                </div>
+                                <div class="col-auto">
+                                    <button type="button" class="btn btn-outline-danger remove-manual-nota">Hapus</button>
+                                </div>
+                            </div>
+                        </template>
+                        <div class="d-flex flex-wrap gap-2 mt-3">
+                            <button type="button" class="btn btn-outline-primary" id="add-manual-nota">+ Tambah Kode Nota</button>
+                            <button type="submit" class="btn btn-primary">Tampilkan Nota</button>
+                            @if(!empty($filters['manual_nota']))
+                                <a class="btn btn-outline-secondary" href="{{ route($routeName, request()->except(['manual_nota', 'page'])) }}">Hapus Nota Tambahan</a>
+                            @endif
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    @endif
+
     <div class="d-flex justify-content-center mt-3">{{ $records->links() }}</div>
 </div>
 
@@ -238,13 +308,57 @@
         document.addEventListener('DOMContentLoaded', function () {
             if (window.jQuery && jQuery.fn.select2) {
                 jQuery('#wilayah_ids').select2({
-                    placeholder: '-- Pilih hingga 2 Wilayah --',
+                    placeholder: @json($isGiroPage ? '-- Pilih hingga 2 Wilayah --' : '-- Semua Wilayah --'),
                     allowClear: true,
-                    maximumSelectionLength: 2,
+                    @if($isGiroPage) maximumSelectionLength: 2, @endif
                     minimumResultsForSearch: 0,
                     width: '100%'
                 });
             }
+        });
+    </script>
+@endif
+
+@if($isReceivable && !$isGiroPage)
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const toggleButton = document.getElementById('toggle-manual-nota');
+            const fields = document.getElementById('manual-nota-fields');
+            const inputs = document.getElementById('manual-nota-inputs');
+            const addButton = document.getElementById('add-manual-nota');
+            const rowTemplate = document.getElementById('manual-nota-row-template');
+
+            function updateRemoveButtons() {
+                if (!inputs) return;
+                const rows = inputs.querySelectorAll('[data-manual-nota-row]');
+                rows.forEach((row) => {
+                    const removeButton = row.querySelector('.remove-manual-nota');
+                    if (removeButton) removeButton.disabled = rows.length <= 1;
+                });
+            }
+
+            toggleButton?.addEventListener('click', function () {
+                const shouldShow = fields?.hidden ?? false;
+                if (fields) fields.hidden = !shouldShow;
+                toggleButton.textContent = shouldShow ? 'Tutup Tambah Nota' : '+ Tambah Nota';
+                if (shouldShow) inputs?.querySelector('input[name="manual_nota[]"]')?.focus();
+            });
+
+            addButton?.addEventListener('click', function () {
+                if (!inputs || !rowTemplate) return;
+                inputs.appendChild(rowTemplate.content.cloneNode(true));
+                updateRemoveButtons();
+                inputs.querySelector('[data-manual-nota-row]:last-child input')?.focus();
+            });
+
+            inputs?.addEventListener('click', function (event) {
+                const removeButton = event.target.closest('.remove-manual-nota');
+                if (!removeButton || inputs.querySelectorAll('[data-manual-nota-row]').length <= 1) return;
+                removeButton.closest('[data-manual-nota-row]')?.remove();
+                updateRemoveButtons();
+            });
+
+            updateRemoveButtons();
         });
     </script>
 @endif

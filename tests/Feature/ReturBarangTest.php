@@ -42,6 +42,7 @@ function returBarangOfficeContext(): array
         'stok_sub' => 0,
         'stok_super_sub' => 0,
         'harga_modal' => 50000,
+        'harga_jual_dus' => 100000,
         'grand_total' => 250000,
     ]);
     $sale = PenjualanKantor::create([
@@ -68,6 +69,7 @@ function returBarangOfficeContext(): array
 
     return compact('user', 'outlet', 'barang', 'sale');
 }
+
 
 function officeReturnPayload(array $context, int $qty = 2): array
 {
@@ -178,6 +180,7 @@ it('requires an open barang keluar and a same-wilayah outlet for sales returns',
 
 it('receives an office sale return into return stock and waits for potong nota', function () {
     $context = returBarangOfficeContext();
+    app(\App\FinancialBalanceService::class)->syncOfficeSale($context['sale']);
 
     $response = $this->actingAs($context['user'])
         ->post(route('retur_barang.store'), officeReturnPayload($context));
@@ -186,23 +189,35 @@ it('receives an office sale return into return stock and waits for potong nota',
     $response->assertRedirect(route('retur_barang.show', $retur));
 
     expect($retur->source_type)->toBe(ReturBarang::SOURCE_KANTOR)
-        ->and($retur->penjualan_kantor_id)->toBe($context['sale']->id)
+        ->and($retur->penjualan_kantor_id)->toBeNull()
         ->and($retur->nilai_potong_nota)->toBe(0)
         ->and($retur->status_finansial)->toBe('menunggu_potong_nota')
         ->and($retur->items)->toHaveCount(1)
         ->and($retur->items->first()->stock->qty_diterima)->toBe(2)
         ->and($retur->items->first()->stock->qty_sisa)->toBe(2)
+        ->and($retur->items->first()->nilai_retur)->toBe(200000)
         ->and($context['barang']->fresh()->qtystok)->toBe(5);
 
     $this->actingAs($context['user'])
         ->get(route('potong_nota.kantor'))
         ->assertOk()
         ->assertSee('Potong Nota Penjualan Kantor')
-        ->assertSee($retur->kode_retur);
+        ->assertSee("ajax: ajax('returns')", false);
+
+    $this->actingAs($context['user'])
+        ->getJson(route('potong_nota.selection_options', [
+            'source' => 'kantor',
+            'resource' => 'returns',
+            'q' => $retur->kode_retur,
+        ]))
+        ->assertOk()
+        ->assertJsonPath('results.0.id', (string) $retur->id)
+        ->assertJsonPath('results.0.text', $retur->kode_retur.' | '.$context['outlet']->nama_outlet);
 });
 
 it('applies a customer potong nota to piutang and records it in pelunasan', function () {
     $context = returBarangOfficeContext();
+    app(\App\FinancialBalanceService::class)->syncOfficeSale($context['sale']);
     $this->actingAs($context['user'])->post(route('retur_barang.store'), officeReturnPayload($context));
     $retur = ReturBarang::with('items.stock')->firstOrFail();
 
@@ -239,6 +254,7 @@ it('applies a customer potong nota to piutang and records it in pelunasan', func
         'jenis' => FinancialBalance::TYPE_RECEIVABLE,
         'financial_balance_id' => $balance->id,
         'tanggal_pelunasan' => '2026-07-21 12:00:00',
+        'metode_pembayaran' => 'transfer',
         'pelunasan_penuh' => 1,
     ])->assertSessionHasNoErrors();
 
@@ -279,12 +295,12 @@ it('renders searchable outlet and distributor selectors on return input pages', 
     $this->actingAs($context['user'])
         ->get(route('retur_barang.kantor.create', ['source_id' => $context['sale']->id]))
         ->assertOk()
-        ->assertSee("$('#outletId').select2(", false);
+        ->assertSee("outletSelect.select2({", false);
 
     $this->actingAs($context['user'])
         ->get(route('retur_barang.barang_keluar.create'))
         ->assertOk()
-        ->assertSee("$('#outletId').select2(", false);
+        ->assertSee("outletSelect.select2({", false);
 
     $this->actingAs($context['user'])
         ->withSession(['_old_input' => ['distributor_id' => $distributor->id]])
@@ -327,7 +343,7 @@ it('processes return stock to main stock and then to a distributor', function ()
         ->and($supplierProcess->nilai_transaksi)->toBe(80000);
 
     $this->actingAs($context['user'])
-        ->get(route('potong_nota.distributor'))
+        ->get(route('potong_nota.distributor', ['retur_barang_process_id' => $supplierProcess->id]))
         ->assertOk()
         ->assertSee('Potong Nota Distributor')
         ->assertSee($supplierProcess->kode_proses);
@@ -348,7 +364,7 @@ it('applies distributor potong nota to an open barang masuk payable', function (
     ])->assertSessionHasNoErrors();
     $process = ReturBarangProcess::where('process_type', ReturBarangProcess::TYPE_DISTRIBUTOR)->firstOrFail();
 
-    TblBelibarang::create([
+    $purchase = TblBelibarang::create([
         'kd_nota_p' => 'PB-PMD/0726-9901',
         'user_id' => $context['user']->id,
         'nama_user' => $context['user']->name,
@@ -359,6 +375,7 @@ it('applies distributor potong nota to an open barang masuk payable', function (
         'sts_lunas' => false,
         'sts_batal' => false,
     ]);
+    app(\App\FinancialBalanceService::class)->syncPurchase($purchase);
 
     $this->actingAs($context['user'])
         ->get(route('potong_nota.distributor', ['retur_barang_process_id' => $process->id]))

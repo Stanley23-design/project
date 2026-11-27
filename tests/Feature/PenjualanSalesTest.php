@@ -282,9 +282,9 @@ it('stores a route sale, calculates the invoice, and consumes sale plus bonus st
     $sale = PenjualanSales::with(['items', 'bonuses'])->firstOrFail();
     $response->assertRedirect(route('penjualan_sales.show', $sale));
 
-    expect($sale->subtotal)->toBe(2265)
-        ->and($sale->nilai_ppn)->toBe(220)
-        ->and($sale->total_bayar)->toBe(2420)
+    expect($sale->subtotal)->toBe(2308)
+        ->and($sale->nilai_ppn)->toBe(224)
+        ->and($sale->total_bayar)->toBe(2467)
         ->and($sale->sts_lunas)->toBeTrue()
         ->and($sale->items)->toHaveCount(1)
         ->and($sale->bonuses)->toHaveCount(1)
@@ -370,7 +370,7 @@ it('stores an item-level sales bonus tied to the selected barang keluar item', f
         ->and($sale->itemBonuses->first()->barang_keluar_item_id)->toBe($context['line']->id)
         ->and($sale->itemBonuses->first()->qty)->toBe(2)
         ->and($sale->itemBonuses->first()->total_nilai)->toBe(1200)
-        ->and($context['line']->fresh()->SISA_QTY)->toBe(6);
+        ->and($context['line']->fresh()->SISA_QTY)->toBe(5);
 
     $this->actingAs($context['user'])
         ->get(route('penjualan_sales.show', $sale))
@@ -417,7 +417,7 @@ it('records a full cash incentive only when the nota chooses yes', function () {
         ->get(route('penjualan_sales.create'))
         ->assertOk()
         ->assertSee('name="insentif_enabled"', false)
-        ->assertSee('Gunakan Insentif?');
+        ->assertSee('Gunakan Insentif');
 
     $payload = validPenjualanSalesPayload($context);
     $payload['insentif_enabled'] = 1;
@@ -429,11 +429,11 @@ it('records a full cash incentive only when the nota chooses yes', function () {
     $earning = SalesIncentiveEarning::firstOrFail();
     expect($sale->insentif_enabled)->toBeTrue()
         ->and((float) $sale->insentif_rate)->toBe(0.75)
-        ->and((float) $sale->intensif)->toBe(18.15)
+        ->and((float) $sale->intensif)->toBe(18.5)
         ->and($earning->earning_type)->toBe(SalesIncentiveEarning::TYPE_IMMEDIATE)
-        ->and($earning->base_amount)->toBe(2420)
+        ->and($earning->base_amount)->toBe(2467)
         ->and((float) $earning->rate_percent)->toBe(0.75)
-        ->and($earning->incentive_amount)->toBe(18)
+        ->and($earning->incentive_amount)->toBe(19)
         ->and($earning->sales_name)->toBe('Sales Route Test');
 
     $this->actingAs($context['user'])
@@ -446,8 +446,8 @@ it('records a full cash incentive only when the nota chooses yes', function () {
         ->assertSee('Sales Route Test')
         ->assertSee($sale->kd_nota_p)
         ->assertSee('Nota Cash/Transfer')
-        ->assertSee('Rp 2.420,-')
-        ->assertSee('Rp 18,-');
+        ->assertSee('Rp 2.467,-')
+        ->assertSee('Rp 19,-');
 });
 
 it('records credit incentive proportionally for every actual pelunasan date', function () {
@@ -485,12 +485,14 @@ it('records credit incentive proportionally for every actual pelunasan date', fu
         'jenis' => FinancialBalance::TYPE_RECEIVABLE,
         'financial_balance_id' => $balance->id,
         'tanggal_pelunasan' => '2026-07-20 09:00:00',
+        'metode_pembayaran' => 'transfer',
         'total_bayar' => 1210,
     ])->assertSessionHasNoErrors();
     $this->actingAs($context['user'])->post(route('pelunasan.store'), [
         'jenis' => FinancialBalance::TYPE_RECEIVABLE,
         'financial_balance_id' => $balance->id,
         'tanggal_pelunasan' => '2026-07-21 10:00:00',
+        'metode_pembayaran' => 'transfer',
         'pelunasan_penuh' => 1,
     ])->assertSessionHasNoErrors();
 
@@ -501,7 +503,7 @@ it('records credit incentive proportionally for every actual pelunasan date', fu
         ->and($earnings[0]->base_amount)->toBe(1210)
         ->and($earnings[0]->incentive_amount)->toBe(6)
         ->and($earnings[0]->earned_at->toDateString())->toBe('2026-07-20')
-        ->and($earnings[1]->base_amount)->toBe(1210)
+        ->and($earnings[1]->base_amount)->toBe(1257)
         ->and($earnings[1]->incentive_amount)->toBe(6)
         ->and($earnings[1]->earned_at->toDateString())->toBe('2026-07-21')
         ->and($earnings->sum('incentive_amount'))->toBe(12);
@@ -515,7 +517,7 @@ it('records credit incentive proportionally for every actual pelunasan date', fu
         ->assertOk()
         ->assertSee('Bayar Pelunasan')
         ->assertSee('Sales Route Test')
-        ->assertSee('Rp 2.420,-')
+        ->assertSee('Rp 2.467,-')
         ->assertSee('Rp 12,-');
 });
 
@@ -776,3 +778,48 @@ it('returns unsold queued return stock to the matching master unit when route cl
     ['pack', 'stok_sub', 0],
     ['pcs', 'stok_super_sub', 0],
 ]);
+it('uses an optional manual nota code for sales and falls back to the generated code when blank', function () {
+    $context = penjualanSalesContext();
+    $payload = validPenjualanSalesPayload($context);
+    $payload['kd_nota_p'] = 'PJS-PMD/1026-9001';
+
+    $createResponse = $this->actingAs($context['user'])
+        ->get(route('penjualan_sales.create'))
+        ->assertOk()
+        ->assertSee('name="kode_nota_manual"', false);
+    preg_match('/name="kd_nota_p"[^>]*value="([^"]+)"/', $createResponse->getContent(), $generatedCodeMatch);
+    $generatedCode = html_entity_decode($generatedCodeMatch[1] ?? '', ENT_QUOTES);
+    expect($generatedCode)->not->toBe('');
+    $payload['kd_nota_p'] = $generatedCode;
+
+    $this->actingAs($context['user'])
+        ->from(route('penjualan_sales.create'))
+        ->post(route('penjualan_sales.store'), $payload + [
+            'kode_nota_manual' => str_repeat('X', 26),
+        ])
+        ->assertSessionHasErrors('kode_nota_manual');
+    expect(PenjualanSales::count())->toBe(0);
+
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), $payload + [
+        'kode_nota_manual' => '  CUSTOMER-INV-2024-9  ',
+    ])->assertSessionHasNoErrors();
+
+    expect(PenjualanSales::firstOrFail()->kd_nota_p)->toBe('CUSTOMER-INV-2024-9');
+    $stockAfterFirstSale = $context['line']->fresh()->SISA_QTY;
+
+    $this->actingAs($context['user'])
+        ->from(route('penjualan_sales.create'))
+        ->post(route('penjualan_sales.store'), array_replace($payload, [
+            'kode_nota_manual' => ' CUSTOMER-INV-2024-9 ',
+        ]))
+        ->assertSessionHasErrors('kode_nota_manual');
+
+    expect(PenjualanSales::count())->toBe(1)
+        ->and($context['line']->fresh()->SISA_QTY)->toBe($stockAfterFirstSale);
+
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), array_replace($payload, [
+        'kode_nota_manual' => '',
+    ]))->assertSessionHasNoErrors();
+
+    expect(PenjualanSales::orderBy('id')->get()->last()->kd_nota_p)->toBe($generatedCode);
+});

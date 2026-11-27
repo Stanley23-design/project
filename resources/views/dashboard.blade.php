@@ -153,7 +153,7 @@
                                 <td>{{ $utang->due_date?->format('d-m-Y') ?? '-' }}</td>
                                 <td class="text-end text-danger fw-semibold">Rp {{ number_format($utang->remaining_amount, 0, ',', '.') }},-</td>
                                 <td>
-                                    <a href="{{ route('pelunasan.index', ['jenis' => \App\Models\FinancialBalance::TYPE_PAYABLE, 'financial_balance_id' => $utang->id]) }}" class="btn btn-sm btn-success">Bayar</a>
+                                    <a href="{{ route('pelunasan.index', ['jenis' => \App\Models\FinancialBalance::TYPE_PAYABLE, 'party_id' => $utang->distributor_id, 'financial_balance_id' => $utang->id]) }}" class="btn btn-sm btn-success">Bayar</a>
                                 </td>
                             </tr>
                         @empty
@@ -189,7 +189,7 @@
                                 <td>{{ $piutang->due_date?->format('d-m-Y') ?? '-' }}</td>
                                 <td class="text-end text-danger fw-semibold">Rp {{ number_format($piutang->remaining_amount, 0, ',', '.') }},-</td>
                                 <td>
-                                    <a href="{{ route('pelunasan.index', ['jenis' => \App\Models\FinancialBalance::TYPE_RECEIVABLE, 'financial_balance_id' => $piutang->id]) }}" class="btn btn-sm btn-success">Bayar</a>
+                                    <a href="{{ route('pelunasan.index', ['jenis' => \App\Models\FinancialBalance::TYPE_RECEIVABLE, 'party_id' => $piutang->outlet_id, 'financial_balance_id' => $piutang->id]) }}" class="btn btn-sm btn-success">Bayar</a>
                                 </td>
                             </tr>
                         @empty

@@ -25,7 +25,11 @@ class PenjualanKantorController extends Controller
     {
         $page = in_array($request->input('context'), ['edit', 'rekap'], true) ? 'penjualan_kantor_rekap' : 'penjualan_kantor_input';
         abort_unless($request->user()->canAccessPage($page), 403);
-        return \App\Queries\SelectOptions::respond($request, Outlet::with(['statusOutlet', 'wilayah']),
+        $outlets = Outlet::with(['statusOutlet', 'wilayah']);
+        if ($request->input('context') !== 'rekap') {
+            $outlets->active();
+        }
+        return \App\Queries\SelectOptions::respond($request, $outlets,
             'nama_outlet', ['id', 'nama_outlet', 'id_status_outlet', 'id_wilayah'], fn ($outlet) => [
                 'id' => (string) $outlet->id, 'text' => $outlet->nama_outlet,
                 'status' => $outlet->statusOutlet?->nama_status_outlet ?? '-',
@@ -50,8 +54,8 @@ class PenjualanKantorController extends Controller
 
         $kd_nota_beli = $prefix . str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
 
-        $outlets = Outlet::with(['statusOutlet', 'wilayah'])->whereKey(old('outlet_id', 0))->get();
-        $barangs = Barang::orderBy('nama_barang')->get([
+        $outlets = Outlet::active()->with(['statusOutlet', 'wilayah'])->whereKey(old('outlet_id', 0))->get();
+        $barangs = Barang::active()->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
             'harga_jual_dus',
@@ -75,8 +79,12 @@ class PenjualanKantorController extends Controller
 
     public function store(Request $request)
     {
+        $manualCode = $request->input('kode_nota_manual');
+        $request->merge(['kode_nota_manual' => is_string($manualCode) ? trim($manualCode) : $manualCode]);
+
         $validated = $request->validate([
             'kd_nota_beli' => 'required|string|max:255|unique:penjualan_kantors,kd_nota_beli',
+            'kode_nota_manual' => 'nullable|string|max:255|unique:penjualan_kantors,kd_nota_beli|unique:tbl_penjualankantor,kd_nota_beli',
             'tanggal_penjualan' => 'required|date',
             'outlet_id' => 'required|exists:outlets,id',
             'jenis_pembayaran_id' => 'required|exists:jenis_pembayarans,id',
@@ -97,7 +105,7 @@ class PenjualanKantorController extends Controller
             'diskon_potongan' => 'nullable|integer|min:0',
             'insentif_enabled' => 'nullable|boolean',
             'hari_cair_kredit' => 'nullable|integer|min:0',
-            'hari_cair_giro' => 'nullable|integer|min:0',
+            'hari_cair_giro' => 'nullable|date_format:Y-m-d',
             'no_giro' => 'nullable|string|max:100',
             'keterangan' => 'nullable|string|max:1000',
             'bonus' => 'nullable|array',
@@ -106,6 +114,11 @@ class PenjualanKantorController extends Controller
             'bonus.*.qty' => 'nullable|integer|min:0',
             'bonus.*.jenis' => 'nullable|string|in:dus,pack,pcs',
         ]);
+
+        if (!in_array($validated['kode_nota_manual'] ?? null, [null, ''], true)) {
+            $validated['kd_nota_beli'] = $validated['kode_nota_manual'];
+        }
+        unset($validated['kode_nota_manual']);
 
         $paymentName = JenisPembayaran::findOrFail($validated['jenis_pembayaran_id'])->nama_jenis;
         $validated['no_giro'] = app(FinancialBalanceService::class)
@@ -120,6 +133,8 @@ class PenjualanKantorController extends Controller
         $this->validateBonusRows($validated['bonus'] ?? []);
 
         $sale = DB::transaction(function () use ($validated) {
+            $outlet = Outlet::lockForUpdate()->findOrFail($validated['outlet_id']);
+            \App\Services\MasterDataUsage::requireActive($outlet, 'outlet_id');
             $items = [];
             $grandTotal = 0;
 
@@ -208,6 +223,7 @@ class PenjualanKantorController extends Controller
                 'insentif_enabled' => $insentifEnabled,
                 'insentif_rate' => $insentifRate,
             ]);
+            $sale->setRelation('outlet', $outlet);
 
             $jenisNama = strtolower(trim($jenisPembayaran->nama_jenis));
             $isPaid = app(FinancialBalanceService::class)->isImmediatePaymentName($jenisPembayaran->nama_jenis);
@@ -227,7 +243,7 @@ class PenjualanKantorController extends Controller
                 $dataPenjualan['tgl_cairkredit'] = now()->addDays((int) $validated['hari_cair_kredit'])->format('Y-m-d');
             }
             if ($jenisNama === 'giro' && isset($validated['hari_cair_giro'])) {
-                $dataPenjualan['tgl_cairgiro'] = now()->addDays((int) $validated['hari_cair_giro'])->format('Y-m-d');
+                $dataPenjualan['tgl_cairgiro'] = $validated['hari_cair_giro'];
             }
 
             TblPenjualankantor::create($dataPenjualan);
@@ -391,8 +407,12 @@ class PenjualanKantorController extends Controller
                 ->withErrors(['penjualan_kantor' => 'Transaksi tidak dapat diedit karena sudah memiliki Retur Barang.']);
         }
 
-        $outlets = Outlet::with(['statusOutlet', 'wilayah'])->whereKey(old('outlet_id', $penjualanKantor->outlet_id))->get();
-        $barangs = Barang::orderBy('nama_barang')->get([
+        $outlets = Outlet::with(['statusOutlet', 'wilayah'])
+            ->where(fn ($query) => $query->active()->orWhere('outlets.id', $penjualanKantor->outlet_id))
+            ->whereKey(old('outlet_id', $penjualanKantor->outlet_id))->get();
+        $stockAdjustments = $this->saleStockTotals($penjualanKantor->items ?? [], $ledger->bonus ?? []);
+        $barangs = Barang::where(fn ($products) => $products->active()->orWhereIn('id', array_keys($stockAdjustments)))
+            ->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
             'harga_modal',
@@ -405,10 +425,6 @@ class PenjualanKantorController extends Controller
         ]);
         $jenisPembayarans = JenisPembayaran::orderBy('nama_jenis')->get();
         $incentiveSetting = SalesIncentiveSetting::current();
-        $stockAdjustments = $this->saleStockTotals(
-            $penjualanKantor->items ?? [],
-            $ledger->bonus ?? []
-        );
 
         return view('penjualan-kantor.create', compact(
             'penjualanKantor',
@@ -449,7 +465,7 @@ class PenjualanKantorController extends Controller
             'diskon_potongan' => 'nullable|integer|min:0',
             'insentif_enabled' => 'nullable|boolean',
             'hari_cair_kredit' => 'nullable|integer|min:0',
-            'hari_cair_giro' => 'nullable|integer|min:0',
+            'hari_cair_giro' => 'nullable|date_format:Y-m-d',
             'no_giro' => 'nullable|string|max:100',
             'keterangan' => 'nullable|string|max:1000',
             'bonus' => 'nullable|array',
@@ -478,6 +494,10 @@ class PenjualanKantorController extends Controller
 
         $sale = DB::transaction(function () use ($validated, $penjualanKantor) {
             $sale = PenjualanKantor::query()->lockForUpdate()->findOrFail($penjualanKantor->id);
+            if ((int) $validated['outlet_id'] !== (int) $sale->outlet_id) {
+                $outlet = Outlet::lockForUpdate()->findOrFail($validated['outlet_id']);
+                \App\Services\MasterDataUsage::requireActive($outlet, 'outlet_id');
+            }
             $ledger = TblPenjualankantor::query()
                 ->where('kd_nota_beli', $sale->kd_nota_beli)
                 ->lockForUpdate()
@@ -586,9 +606,11 @@ class PenjualanKantorController extends Controller
                 foreach (['dus', 'pack', 'pcs'] as $unit) {
                     $column = $this->stockColumnForUnit($unit);
                     $current = (int) ($barang->{$column} ?? 0);
-                    $next = $current
-                        + (int) ($oldUsage[$productId][$unit] ?? 0)
-                        - (int) ($newUsage[$productId][$unit] ?? 0);
+                    $delta = (int) ($oldUsage[$productId][$unit] ?? 0) - (int) ($newUsage[$productId][$unit] ?? 0);
+                    if ($delta !== 0) {
+                        \App\Services\MasterDataUsage::requireActive($barang, 'items');
+                    }
+                    $next = $current + $delta;
                     if ($next < 0) {
                         throw ValidationException::withMessages([
                             'items' => "Stok {$barang->nama_barang} untuk ".strtoupper($unit)." tidak mencukupi setelah perubahan.",
@@ -686,7 +708,7 @@ class PenjualanKantorController extends Controller
                     ? $transactionDate->copy()->addDays((int) ($validated['hari_cair_kredit'] ?? 0))
                     : null,
                 'tgl_cairgiro' => $paymentName === 'giro'
-                    ? $transactionDate->copy()->addDays((int) ($validated['hari_cair_giro'] ?? 0))
+                    ? ($validated['hari_cair_giro'] ?? null)
                     : null,
                 'tgl_lunas' => $isPaid ? ($ledger->tgl_lunas ?? now()) : null,
                 'sts_lunas' => $isPaid,
@@ -765,6 +787,7 @@ class PenjualanKantorController extends Controller
                 $field => 'Barang yang dipilih tidak sesuai dengan Data Barang.',
             ]);
         }
+        \App\Services\MasterDataUsage::requireActive($barang, $field);
 
         $column = match ($unit) {
             'dus' => 'qtystok',

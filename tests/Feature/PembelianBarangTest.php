@@ -565,3 +565,71 @@ it('does not create a negative acquisition cost when nota potongan exceeds one i
 
     expect($product->fresh()->harga_modal)->toBe(0);
 });
+it('uses an optional manual nota code for barang masuk and falls back to the generated code when blank', function () {
+    $user = User::factory()->create();
+    $satuan = Satuan::create(['dus' => 1, 'pack' => 6, 'pcs' => 12]);
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Manual Nota', 'no_telp' => '08123456789']);
+    $product = Barang::create([
+        'nama_barang' => 'Barang Manual Nota',
+        'id_satuan' => $satuan->id,
+        'qtystok' => 0,
+        'stok_sub' => 0,
+        'stok_super_sub' => 0,
+        'harga_modal' => 100,
+        'grand_total' => 0,
+    ]);
+    $cash = JenisPembayaran::where('nama_jenis', 'Cash')->firstOrFail();
+    $payload = [
+        'kd_nota_p' => 'PB-PMD/1026-9001',
+        'distributor_id' => $supplier->id,
+        'items' => [[
+            'barang_id' => $product->id,
+            'nama_barang' => $product->nama_barang,
+            'qty' => 1,
+            'jenis' => 'dus',
+            'harga_beli' => 100,
+        ]],
+        'jenis_pembayaran_id' => $cash->id,
+    ];
+
+    $createResponse = $this->actingAs($user)
+        ->get(route('pembelian_barang.index'))
+        ->assertOk()
+        ->assertSee('name="kode_nota_manual"', false);
+    preg_match('/name="kd_nota_p" value="([^"]+)"/', $createResponse->getContent(), $generatedCodeMatch);
+    $generatedCode = html_entity_decode($generatedCodeMatch[1] ?? '', ENT_QUOTES);
+    expect($generatedCode)->not->toBe('');
+    $payload['kd_nota_p'] = $generatedCode;
+
+    $this->actingAs($user)
+        ->from(route('pembelian_barang.index'))
+        ->post(route('pembelian_barang.store'), $payload + [
+            'kode_nota_manual' => str_repeat('X', 256),
+        ])
+        ->assertSessionHasErrors('kode_nota_manual');
+    expect(PembelianBarang::count())->toBe(0);
+
+    $this->actingAs($user)->post(route('pembelian_barang.store'), $payload + [
+        'kode_nota_manual' => '  SUPPLIER-INV-88  ',
+    ])->assertRedirect(route('pembelian_barang.rekap'));
+
+    expect(PembelianBarang::firstOrFail()->kd_nota_p)->toBe('SUPPLIER-INV-88')
+        ->and(TblBelibarang::firstOrFail()->kd_nota_p)->toBe('SUPPLIER-INV-88');
+    $stockAfterFirstPurchase = $product->fresh()->qtystok;
+
+    $this->actingAs($user)
+        ->from(route('pembelian_barang.index'))
+        ->post(route('pembelian_barang.store'), array_replace($payload, [
+            'kode_nota_manual' => ' SUPPLIER-INV-88 ',
+        ]))
+        ->assertSessionHasErrors('kode_nota_manual');
+
+    expect(PembelianBarang::count())->toBe(1)
+        ->and($product->fresh()->qtystok)->toBe($stockAfterFirstPurchase);
+
+    $this->actingAs($user)->post(route('pembelian_barang.store'), array_replace($payload, [
+        'kode_nota_manual' => '',
+    ]))->assertRedirect(route('pembelian_barang.rekap'));
+
+    expect(PembelianBarang::orderBy('id')->get()->last()->kd_nota_p)->toBe($generatedCode);
+});

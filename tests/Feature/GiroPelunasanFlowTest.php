@@ -211,15 +211,15 @@ it('converts only a partial credit payment to giro and rejects a stale overpayme
         'total_bayar' => 80000,
         'metode_pembayaran' => 'giro',
         'no_giro' => 'GIRO-SETTLEMENT-02',
-        'hari_cair_giro' => 0,
+        'hari_cair_giro' => '2026-10-05',
     ];
 
     $this->actingAs($context['user'])
         ->post(route('pelunasan.store'), $payload)
         ->assertRedirect(route('pelunasan.index', [
-            'jenis' => FinancialBalance::TYPE_RECEIVABLE,
-            'party_id' => $context['outlet']->id,
-            'financial_balance_id' => $context['balance']->id,
+        'jenis' => FinancialBalance::TYPE_RECEIVABLE,
+        'party_id' => $context['outlet']->id,
+        'financial_balance_id' => $context['balance']->id,
         ]));
 
     $this->actingAs($context['user'])
@@ -240,7 +240,7 @@ it('converts only a partial credit payment to giro and rejects a stale overpayme
         ->and(GiroHold::count())->toBe(1);
 });
 
-it('requires nomor giro and clearing days only for giro settlements', function () {
+it('requires nomor giro and a clearing date only for giro settlements', function () {
     $context = giroPelunasanContext();
     $base = [
         'jenis' => FinancialBalance::TYPE_RECEIVABLE,
@@ -248,7 +248,7 @@ it('requires nomor giro and clearing days only for giro settlements', function (
         'tanggal_pelunasan' => '2026-10-05 10:00:00',
         'total_bayar' => 10000,
         'metode_pembayaran' => 'giro',
-        'hari_cair_giro' => 5,
+        'hari_cair_giro' => '2026-10-10',
     ];
 
     $this->actingAs($context['user'])
@@ -325,7 +325,7 @@ it('shows giro settlements only in hold giro and does not reclassify historical 
             'pelunasan_penuh' => true,
             'metode_pembayaran' => 'giro',
             'no_giro' => 'GIRO-FULL-SETTLEMENT',
-            'hari_cair_giro' => 5,
+            'hari_cair_giro' => '2026-10-10',
         ])
         ->assertSessionHasNoErrors();
 
@@ -388,7 +388,11 @@ it('keeps giro settlements out of pelunasan history while retaining transfer his
         ]);
 
         if ($channel === 'giro') {
-            app(\App\GiroHoldService::class)->recordSettlement($payment, $code.'-NO', 5);
+            app(\App\GiroHoldService::class)->recordSettlement(
+                $payment,
+                $code.'-NO',
+                \Carbon\Carbon::parse($date)->addDays(5)->toDateString()
+            );
         }
 
         return $payment;

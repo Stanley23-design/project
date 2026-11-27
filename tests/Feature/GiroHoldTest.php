@@ -43,7 +43,7 @@ it('records one original giro hold for the remaining balance and is idempotent',
         ->and($first->clearing_date->toDateString())->toBe('2026-10-20');
 });
 
-it('records a converted credit settlement as a giro hold for only the settled amount', function () {
+it('records a converted credit settlement as a giro hold for only the settled amount and selected date', function () {
     $balance = makeGiroTestBalance([
         'payment_type' => 'Kredit',
         'remaining_amount' => 75000,
@@ -63,7 +63,7 @@ it('records a converted credit settlement as a giro hold for only the settled am
         'status' => Pelunasan::STATUS_POSTED,
     ]);
 
-    $hold = app(GiroHoldService::class)->recordSettlement($pelunasan, 'GIRO-SETTLEMENT-01', 10);
+    $hold = app(GiroHoldService::class)->recordSettlement($pelunasan, 'GIRO-SETTLEMENT-01', '2026-10-15');
 
     expect($hold->financial_balance_id)->toBe($balance->id)
         ->and($hold->pelunasan_id)->toBe($pelunasan->id)
@@ -84,12 +84,22 @@ it('supports historical original giro holds without an available giro number', f
         ->and($hold->amount)->toBe(75000);
 });
 
-it('marks a giro cair on its clearing date but not before', function () {
+it('keeps a giro on hold after its scheduled date until the held amount is manually recorded', function () {
     $balance = makeGiroTestBalance();
     $hold = app(GiroHoldService::class)->recordOriginal($balance, 'GIRO-BOUNDARY');
 
     expect($hold->statusAt(Carbon::parse('2026-10-19')))->toBe(GiroHold::STATUS_HOLD)
-        ->and($hold->statusAt(Carbon::parse('2026-10-20')))->toBe(GiroHold::STATUS_CAIR);
+        ->and($hold->statusAt(Carbon::parse('2026-10-20')))->toBe(GiroHold::STATUS_HOLD);
+
+    app(\App\GiroHoldClearingService::class)->recordPayment(
+        $hold,
+        Carbon::parse('2026-10-24 10:00:00'),
+        75000,
+        'giro-boundary-manual-clear',
+        null
+    );
+
+    expect($hold->fresh()->statusAt(Carbon::parse('2026-10-19')))->toBe(GiroHold::STATUS_CAIR);
 });
 
 it('does not reclassify original giro balances created before this feature', function () {

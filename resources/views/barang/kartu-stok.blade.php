@@ -82,9 +82,9 @@
                             </select>
                         </div>
 
-                        <div class="col-12 col-lg-2 d-grid gap-2">
-                            <button type="submit" class="btn btn-primary flex-grow-1">Lihat Riwayat</button>
-                            <a href="{{ route('barang.stock_history') }}" class="btn btn-outline-secondary">Reset</a>
+                        <div class="col-12 col-lg-2 d-flex gap-2">
+                            <button type="submit" class="btn btn-primary flex-fill">Filter</button>
+                            <a href="{{ route('barang.stock_history') }}" class="btn btn-secondary flex-fill">Reset</a>
                         </div>
                     </div>
                 </form>

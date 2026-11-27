@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\FinancialBalanceService;
+use App\GiroHoldClearingService;
 use App\GiroHoldService;
 use App\SalesIncentiveService;
 use App\Models\Distributor;
 use App\Models\FinancialBalance;
+use App\Models\GiroHold;
 use App\Queries\GiroStatusQuery;
 use App\Queries\FinancialStatusQuery;
 use App\Models\Outlet;
@@ -18,6 +20,7 @@ use App\Models\TblBelibarang;
 use App\Models\Wilayah;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -156,7 +159,7 @@ class PelunasanController extends Controller
             'total_bayar' => 'nullable|integer|min:1',
             'pelunasan_penuh' => 'nullable|boolean',
             'no_giro' => 'nullable|string|max:100',
-            'hari_cair_giro' => 'nullable|required_if:metode_pembayaran,giro|integer|min:0',
+            'hari_cair_giro' => 'nullable|required_if:metode_pembayaran,giro|date_format:Y-m-d',
             'keterangan' => 'nullable|string|max:1000',
         ]);
 
@@ -205,7 +208,7 @@ class PelunasanController extends Controller
                 app(GiroHoldService::class)->recordSettlement(
                     $pelunasan,
                     $validated['no_giro'],
-                    (int) $validated['hari_cair_giro']
+                    $validated['hari_cair_giro']
                 );
             }
 
@@ -263,6 +266,103 @@ class PelunasanController extends Controller
         return $this->statusPage($request, FinancialBalance::TYPE_PAYABLE, true);
     }
 
+    public function createGiroClearing(Request $request, string $accountType, FinancialBalance $financialBalance)
+    {
+        $this->authorizeGiroClearing($request, $accountType, $financialBalance);
+        $hold = $this->resolveGiroHold($request, $accountType, $financialBalance);
+        $clearingService = app(GiroHoldClearingService::class);
+        $remainingAmount = $hold
+            ? $clearingService->remainingAmount($hold)
+            : max(0, (int) $financialBalance->remaining_amount);
+
+        abort_if($remainingAmount <= 0, 404);
+
+        $originalAmount = (int) ($hold?->amount ?? $financialBalance->remaining_amount);
+        $paidAmount = max(0, $originalAmount - $remainingAmount);
+        $returnRoute = $accountType === FinancialBalance::TYPE_RECEIVABLE
+            ? 'pelunasan.status_hold_piutang'
+            : 'pelunasan.status_hold_utang';
+        $formRoute = route('pelunasan.giro_payment.store', array_merge(Arr::except($request->query(), [
+            'giro_hold_id', 'financialBalance', 'accountType',
+        ]), [
+            'accountType' => $accountType,
+            'financialBalance' => $financialBalance->id,
+        ], $hold ? ['giro_hold_id' => $hold->id] : []));
+
+        return view('potong-nota.giro-clearing', [
+            'accountType' => $accountType,
+            'balance' => $financialBalance,
+            'hold' => $hold,
+            'originalAmount' => $originalAmount,
+            'paidAmount' => $paidAmount,
+            'remainingAmount' => $remainingAmount,
+            'formRoute' => $formRoute,
+            'returnRoute' => $returnRoute,
+            'submissionToken' => (string) Str::uuid(),
+        ]);
+    }
+
+    public function storeGiroClearing(Request $request, string $accountType, FinancialBalance $financialBalance)
+    {
+        $this->authorizeGiroClearing($request, $accountType, $financialBalance);
+        $validated = $request->validate([
+            'giro_hold_id' => 'nullable|integer',
+            'submission_token' => 'required|uuid',
+            'tanggal_pelunasan' => 'required|date',
+            'total_bayar' => 'nullable|integer|min:1',
+            'pelunasan_penuh' => 'nullable|boolean',
+            'keterangan' => 'nullable|string|max:1000',
+        ]);
+
+        $hold = $this->resolveGiroHold($request, $accountType, $financialBalance, $validated['giro_hold_id'] ?? null);
+        $clearingService = app(GiroHoldClearingService::class);
+        $returnRoute = $accountType === FinancialBalance::TYPE_RECEIVABLE
+            ? 'pelunasan.status_hold_piutang'
+            : 'pelunasan.status_hold_utang';
+        $returnQuery = Arr::except($request->query(), [
+            'giro_hold_id', 'financialBalance', 'accountType',
+        ]);
+        if ($hold && $clearingService->existingPayment($hold, $validated['submission_token'])) {
+            return redirect()->route($returnRoute, $returnQuery)
+                ->with('success', 'Pembayaran pencairan Giro sudah pernah dicatat.');
+        }
+
+        $remainingAmount = $hold
+            ? $clearingService->remainingAmount($hold)
+            : max(0, (int) $financialBalance->remaining_amount);
+        $amount = !empty($validated['pelunasan_penuh'])
+            ? $remainingAmount
+            : (int) ($validated['total_bayar'] ?? 0);
+
+        if ($amount <= 0 || $amount > $remainingAmount) {
+            throw ValidationException::withMessages([
+                'total_bayar' => 'Total bayar harus lebih dari nol dan tidak boleh melebihi sisa Giro yang belum cair.',
+            ]);
+        }
+
+        $paidAt = Carbon::parse($validated['tanggal_pelunasan'], config('closing.timezone', 'Asia/Makassar'));
+        if ($hold) {
+            $clearingService->recordPayment(
+                $hold,
+                $paidAt,
+                $amount,
+                $validated['submission_token'],
+                $validated['keterangan'] ?? null
+            );
+        } else {
+            $clearingService->recordLegacyOriginalPayment(
+                $financialBalance,
+                $paidAt,
+                $amount,
+                $validated['submission_token'],
+                $validated['keterangan'] ?? null
+            );
+        }
+
+        return redirect()->route($returnRoute, $returnQuery)
+            ->with('success', 'Pembayaran pencairan Giro berhasil dicatat.');
+    }
+
     public function printSelected(Request $request)
     {
         $validated = $request->validate([
@@ -296,6 +396,50 @@ class PelunasanController extends Controller
         ]);
     }
 
+    private function authorizeGiroClearing(Request $request, string $accountType, FinancialBalance $balance): void
+    {
+        abort_unless(
+            in_array($accountType, [FinancialBalance::TYPE_RECEIVABLE, FinancialBalance::TYPE_PAYABLE], true)
+                && $balance->account_type === $accountType,
+            404
+        );
+
+        $accessKey = $accountType === FinancialBalance::TYPE_RECEIVABLE
+            ? 'pelunasan_hold_piutang'
+            : 'pelunasan_hold_utang';
+        abort_unless($request->user()?->canAccessPage($accessKey), 403);
+    }
+
+    private function resolveGiroHold(
+        Request $request,
+        string $accountType,
+        FinancialBalance $balance,
+        ?int $holdId = null
+    ): ?GiroHold {
+        $holdId ??= $request->integer('giro_hold_id') ?: null;
+
+        if ($holdId) {
+            return GiroHold::query()
+                ->whereKey($holdId)
+                ->where('financial_balance_id', $balance->id)
+                ->where('account_type', $accountType)
+                ->firstOrFail();
+        }
+
+        $originalHold = $balance->giroHolds()
+            ->where('origin_type', 'original')
+            ->where('account_type', $accountType)
+            ->first();
+
+        if ($originalHold) {
+            return $originalHold;
+        }
+
+        abort_unless($balance->isGiro(), 404);
+
+        return null;
+    }
+
     private function statusPage(Request $request, string $type, bool $giroOnly = false)
     {
         $giroAsOfDate = Carbon::now(config('closing.timezone', 'Asia/Makassar'))->startOfDay();
@@ -315,12 +459,24 @@ class PelunasanController extends Controller
             'per_page' => 'nullable|integer|in:5,10,25,50',
         ];
         if ($type === FinancialBalance::TYPE_RECEIVABLE) {
-            $filterRules['wilayah_ids'] = 'nullable|array|max:2';
-            $filterRules['wilayah_ids.*'] = 'integer|distinct|exists:wilayahs,id';
+            $filterRules['wilayah_ids'] = 'nullable|array|max:'.($giroOnly ? '2' : '1');
+            $filterRules['wilayah_ids.*'] = 'nullable|integer|distinct|exists:wilayahs,id';
+            if (!$giroOnly) {
+                $filterRules['manual_nota'] = 'nullable|array';
+                $filterRules['manual_nota.*'] = 'nullable|string|max:100';
+            }
+        }
+        if ($type === FinancialBalance::TYPE_RECEIVABLE && !$giroOnly && $request->exists('manual_nota')) {
+            $manualNotes = $request->input('manual_nota');
+            $request->merge(['manual_nota' => is_array($manualNotes) ? $manualNotes : [$manualNotes]]);
         }
         $filters = $request->validate($filterRules);
         $filters['status'] = array_values($filters['status'] ?? []);
-        $filters['wilayah_ids'] = array_map('intval', $filters['wilayah_ids'] ?? []);
+        $filters['wilayah_ids'] = array_map('intval', array_filter($filters['wilayah_ids'] ?? [], fn ($id) => $id !== null && $id !== ''));
+        $filters['manual_nota'] = array_values(array_unique(array_filter(
+            array_map(fn ($code) => trim((string) $code), $filters['manual_nota'] ?? []),
+            fn ($code) => $code !== ''
+        )));
 
         if ($giroOnly) {
             $query = app(GiroStatusQuery::class)->query($type, $filters, $giroAsOfDate);

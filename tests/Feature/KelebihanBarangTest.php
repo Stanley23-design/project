@@ -61,6 +61,7 @@ function kelebihanBarangTestContext(): array
     return compact('user', 'wilayah', 'sales', 'barang', 'route', 'line');
 }
 
+
 it('records excess first and updates stock exactly once when returned', function () {
     $context = kelebihanBarangTestContext();
 
@@ -118,7 +119,7 @@ it('records excess first and updates stock exactly once when returned', function
         'sisa_stok' => [['item_id' => $context['line']->id, 'qty' => 1]],
     ])->assertRedirect(route('tbl_barangkeluar.detail', $context['route']));
 
-    expect($context['barang']->fresh()->qtystok)->toBe(9);
+    expect($context['barang']->fresh()->qtystok)->toBe(12);
 });
 
 it('cancels pending excess without changing warehouse stock', function () {

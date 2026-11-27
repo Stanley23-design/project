@@ -30,7 +30,7 @@ class PembelianBarangController extends Controller
         $kd_nota_p = $this->generateKodeNota();
 
         $distributors = Distributor::whereKey(old('distributor_id', 0))->get(['id', 'nama_distributor']);
-        $barangs = Barang::orderBy('nama_barang')->get([
+        $barangs = Barang::active()->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
             'harga_modal',
@@ -50,6 +50,9 @@ class PembelianBarangController extends Controller
 
     public function store(Request $request)
     {
+        $manualCode = $request->input('kode_nota_manual');
+        $request->merge(['kode_nota_manual' => is_string($manualCode) ? trim($manualCode) : $manualCode]);
+
         $validated = $request->validate([
             'kd_nota_p' => [
                 'required',
@@ -58,6 +61,7 @@ class PembelianBarangController extends Controller
                 'regex:/^PB-PMD\/\d{4}-\d{4,}$/',
                 'unique:pembelian_barangs,kd_nota_p',
             ],
+            'kode_nota_manual' => 'nullable|string|max:255|unique:pembelian_barangs,kd_nota_p|unique:tbl_belibarang,kd_nota_p',
             'distributor_id' => 'required|exists:distributors,id',
             'items' => 'required|array|min:1',
             'items.*.barang_id' => 'required|integer|exists:barangs,id',
@@ -83,10 +87,15 @@ class PembelianBarangController extends Controller
             'diskon_potongan' => 'nullable|integer|min:0',
             'ppn' => 'nullable|numeric|min:0|max:100',
             'hari_cair_kredit' => 'nullable|integer|min:0',
-            'hari_cair_giro' => 'nullable|integer|min:0',
+            'hari_cair_giro' => 'nullable|date_format:Y-m-d',
             'no_giro' => 'nullable|string|max:100',
             'keterangan' => 'nullable|string|max:1000',
         ]);
+
+        if (!in_array($validated['kode_nota_manual'] ?? null, [null, ''], true)) {
+            $validated['kd_nota_p'] = $validated['kode_nota_manual'];
+        }
+        unset($validated['kode_nota_manual']);
 
         $paymentName = JenisPembayaran::findOrFail($validated['jenis_pembayaran_id'])->nama_jenis;
         $validated['no_giro'] = app(FinancialBalanceService::class)
@@ -118,6 +127,7 @@ class PembelianBarangController extends Controller
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('id');
+            $products->each(fn (Barang $barang) => \App\Services\MasterDataUsage::requireActive($barang, 'is_active'));
             $initialStock = $products->map(fn (Barang $barang) => $this->stockSnapshot($barang));
             $initialModal = $products->map(fn (Barang $barang) => (int) $barang->harga_modal);
             $baseQuantityDus = $products->mapWithKeys(fn (Barang $barang) => [
@@ -250,7 +260,7 @@ class PembelianBarangController extends Controller
             }
 
             if ($jenisNama === 'giro' && isset($validated['hari_cair_giro'])) {
-                $dataBelibarang['tgl_cairgiro'] = now()->addDays((int) $validated['hari_cair_giro']);
+                $dataBelibarang['tgl_cairgiro'] = $validated['hari_cair_giro'];
             }
 
             $ledger = TblBelibarang::create($dataBelibarang);
@@ -421,7 +431,12 @@ class PembelianBarangController extends Controller
         }
 
         $distributors = Distributor::whereKey(old('distributor_id', $pembelianBarang->distributor_id))->get(['id', 'nama_distributor']);
-        $barangs = Barang::orderBy('nama_barang')->get([
+        $existingProductIds = array_keys($this->purchaseStockTotals(
+            $pembelianBarang->items ?? [],
+            $pembelianBarang->bonus ?? $pembelianBarang->tblBelibarang?->bonus ?? [],
+        ));
+        $barangs = Barang::where(fn ($products) => $products->active()->orWhereIn('id', $existingProductIds))
+            ->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
             'harga_modal',
@@ -474,7 +489,7 @@ class PembelianBarangController extends Controller
             'diskon_potongan' => 'nullable|integer|min:0',
             'ppn' => 'nullable|numeric|min:0|max:100',
             'hari_cair_kredit' => 'nullable|integer|min:0',
-            'hari_cair_giro' => 'nullable|integer|min:0',
+            'hari_cair_giro' => 'nullable|date_format:Y-m-d',
             'no_giro' => 'nullable|string|max:100',
             'keterangan' => 'nullable|string|max:1000',
         ]);
@@ -620,6 +635,9 @@ class PembelianBarangController extends Controller
                     $oldQty = (int) ($oldStock[$productId][$unit] ?? 0);
                     $newQty = (int) ($newStock[$productId][$unit] ?? 0);
                     $delta = $newQty - $oldQty;
+                    if ($delta !== 0) {
+                        \App\Services\MasterDataUsage::requireActive($barang, 'items');
+                    }
                     $stockColumn = $this->stockColumnForUnit($unit);
                     $currentStock = (int) ($barang->{$stockColumn} ?? 0);
                     $nextStock = $currentStock + $delta;
@@ -770,7 +788,7 @@ class PembelianBarangController extends Controller
                     ? now()->addDays((int) $validated['hari_cair_kredit'])
                     : null,
                 'tgl_cairgiro' => $jenisNama === 'giro' && isset($validated['hari_cair_giro'])
-                    ? now()->addDays((int) $validated['hari_cair_giro'])
+                    ? $validated['hari_cair_giro']
                     : null,
                 'sts_lunas' => $isPaid,
                 'tgl_lunas' => $isPaid ? ($ledger->tgl_lunas ?? now()) : null,
@@ -793,7 +811,7 @@ class PembelianBarangController extends Controller
 
     public function getBarangByName($nama_barang)
     {
-        $barang = Barang::where('nama_barang', $nama_barang)->first([
+        $barang = Barang::active()->where('nama_barang', $nama_barang)->first([
             'id',
             'nama_barang',
             'harga_modal',

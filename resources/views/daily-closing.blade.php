@@ -154,14 +154,14 @@
             <div class="closing-card closing-card-in closing-card-clickable" data-bs-toggle="modal" data-bs-target="#{{ $closingDetailCards['giro_receivable_cair']['id'] }}" role="button" tabindex="0">
                 <div><span class="closing-sign">+</span><span class="closing-label">Giro Piutang Cair</span></div>
                 <strong>{{ $formatMoney($summary['giro_receivable_cair'] ?? 0) }}</strong>
-                <small>{{ $counts['giro_receivable_cair'] ?? 0 }} Giro cair · menambah Fresh Money</small>
+                <small>{{ $counts['giro_receivable_cair'] ?? 0 }} pembayaran Giro · masuk Fresh Money Bank, bukan kas</small>
             </div>
         </div>
         <div class="col-xl-4 col-md-6">
             <div class="closing-card closing-card-out closing-card-clickable" data-bs-toggle="modal" data-bs-target="#{{ $closingDetailCards['giro_payable_cair']['id'] }}" role="button" tabindex="0">
                 <div><span class="closing-sign">−</span><span class="closing-label">Giro Utang Cair</span></div>
                 <strong>{{ $formatMoney($summary['giro_payable_cair'] ?? 0) }}</strong>
-                <small>{{ $counts['giro_payable_cair'] ?? 0 }} Giro cair · mengurangi Fresh Money</small>
+                <small>{{ $counts['giro_payable_cair'] ?? 0 }} pembayaran Giro · mengurangi Fresh Money Bank, bukan kas</small>
             </div>
         </div>
         <div class="col-xl-4 col-md-6">
@@ -306,14 +306,12 @@
                 <div class="card-body">
                     <div class="closing-calc-row text-success"><span>Penjualan Cash</span><strong>+ {{ $formatMoney($freshMoneySales) }}</strong></div>
                     <div class="closing-calc-row text-success"><span>Pembayaran Piutang</span><strong>+ {{ $formatMoney($summary['receivable_payments']) }}</strong></div>
-                    <div class="closing-calc-row text-success"><span>Giro Piutang Cair</span><strong>+ {{ $formatMoney($summary['giro_receivable_cair'] ?? 0) }}</strong></div>
                     <div class="closing-calc-row text-success"><span>Kekurangan / Beban Sales</span><strong>+ {{ $formatMoney($summary['sales_expenses']) }}</strong></div>
                     <div class="closing-calc-row small text-muted"><span>Fresh Money Bank (terpisah dari kas)</span><strong>{{ $formatMoney($freshMoneyBank) }}</strong></div>
                     <div class="closing-calc-row fw-bold border-top pt-2 mt-2"><span>Total Uang Masuk</span><strong>{{ $formatMoney($summary['total_inflow']) }}</strong></div>
                     <hr>
                     <div class="closing-calc-row text-danger"><span>Beli Barang Cash / Transfer</span><strong>− {{ $formatMoney($summary['purchases_cash_transfer']) }}</strong></div>
                     <div class="closing-calc-row text-danger"><span>Pembayaran Utang</span><strong>− {{ $formatMoney($summary['payable_payments']) }}</strong></div>
-                    <div class="closing-calc-row text-danger"><span>Giro Utang Cair</span><strong>− {{ $formatMoney($summary['giro_payable_cair'] ?? 0) }}</strong></div>
                     <div class="closing-calc-row text-danger"><span>Biaya Operasional</span><strong>− {{ $formatMoney($summary['operational_expenses']) }}</strong></div>
                     <div class="closing-calc-row text-danger"><span>Biaya Pengeluaran</span><strong>− {{ $formatMoney($summary['other_expenses']) }}</strong></div>
                     <div class="closing-calc-row fw-bold border-top pt-2 mt-2"><span>Total Uang Keluar</span><strong>{{ $formatMoney($summary['total_outflow']) }}</strong></div>
@@ -329,7 +327,7 @@
                 <div class="fresh-money-bank">
                     <span>Fresh Money Bank</span>
                     <strong>{{ $formatMoney($freshMoneyBank) }}</strong>
-                    <small>Termasuk penjualan Transfer, Pelunasan Transfer, dan Giro baru saat cair</small>
+                    <small>Termasuk penjualan Transfer, Pelunasan Transfer, dan pembayaran Giro manual</small>
                     <small class="d-block mt-2">
                         Penjualan Transfer {{ $formatMoney(($bankDetails['office_sales_transfer'] ?? 0) + ($bankDetails['route_sales_transfer'] ?? 0)) }}
                         · Pelunasan Transfer net {{ $formatMoney(($bankDetails['pelunasan_transfer_piutang'] ?? 0) - ($bankDetails['pelunasan_transfer_utang'] ?? 0)) }}
@@ -348,7 +346,7 @@
                 <strong>Aturan Kredit / Giro</strong>
                 <div class="small mt-1">Penjualan Kredit/Giro: {{ $formatMoney($summary['sales_credit_giro']) }}</div>
                 <div class="small">Pembelian Kredit/Giro: {{ $formatMoney($summary['purchases_credit_giro']) }}</div>
-                <div class="small mt-2">Transaksi baru: Pelunasan Transfer dan Giro saat cair masuk ke Fresh Money Bank, bukan kas. Giro historis tanpa kanal pembayaran tetap mengikuti perhitungan sebelumnya.</div>
+                <div class="small mt-2">Pembayaran Giro hanya dihitung setelah dicatat manual pada tanggal pelunasan. Giro terjadwal atau yang sudah melewati tanggal cair tidak otomatis masuk kas maupun bank.</div>
                 <div class="small mt-2">Pemutihan/Rusak: {{ $formatMoney($summary['retur_damage_loss'] ?? 0) }} dari {{ $returDamageDetails['qty'] ?? 0 }} qty, ditampilkan sebagai informasi dan tidak mengurangi Fresh Money.</div>
                 <div class="small mt-2">Bonus barang dicatat sebagai informasi dan tidak masuk Fresh Money karena bukan penerimaan atau pengeluaran uang kas.</div>
             </div>
@@ -365,7 +363,7 @@
                 <form method="POST" action="{{ route('daily_closing.store') }}" onsubmit="return confirm('Proses closing tanggal {{ \Carbon\Carbon::parse($selectedDate)->format('d/m/Y') }}? Pastikan semua transaksi hari tersebut sudah diinput.')">
                     @csrf
                     <input type="hidden" name="closing_date" value="{{ $selectedDate }}">
-                    <button type="submit" class="btn btn-primary btn-lg">Closing &amp; Backup Data</button>
+                    <button type="submit" class="btn btn-primary btn-lg">Closing</button>
                 </form>
             </div>
         </div>

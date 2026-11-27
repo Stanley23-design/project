@@ -121,7 +121,7 @@
                                 </div>
                                 <div id="settlementGiroFields" class="d-none">
                                     <div class="mb-3"><label class="form-label" for="settlementNoGiro">Nomor Giro</label><input type="text" name="no_giro" id="settlementNoGiro" class="form-control" value="{{ old('no_giro') }}" maxlength="100" autocomplete="off"></div>
-                                    <div class="mb-3"><label class="form-label" for="settlementHariGiro">Hari Cair Giro</label><input type="number" name="hari_cair_giro" id="settlementHariGiro" class="form-control" value="{{ old('hari_cair_giro') }}" min="0"><small class="text-muted">Tanggal cair dihitung dari tanggal pelunasan.</small></div>
+                                    <div class="mb-3"><label class="form-label" for="settlementHariGiro">Hari Cair Giro</label><input type="date" name="hari_cair_giro" id="settlementHariGiro" class="form-control" value="{{ old('hari_cair_giro') }}"><small class="text-muted">Tanggal cair dihitung dari tanggal pelunasan.</small></div>
                                 </div>
                                 <div class="mb-3"><label class="form-label">Keterangan</label><textarea name="keterangan" class="form-control" rows="2" maxlength="1000">{{ old('keterangan') }}</textarea></div>
                                 <button class="btn btn-success w-100" id="settlementSubmit">Simpan Pelunasan Transfer</button>

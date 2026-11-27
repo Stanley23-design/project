@@ -1,5 +1,6 @@
 <x-app-layout>
 
+@php($canActivate = auth()->user()->isAdmin())
 <div class="container py-5">
 
     <div class="d-flex justify-content-between align-items-center mb-3">
@@ -7,8 +8,11 @@
             <h2 class="fw-bold text-primary mb-0">🏪 Data Outlet</h2>
         </div>
 
-        <div class="d-flex gap-2">
+        <div class="d-flex gap-2 flex-wrap justify-content-end">
             <a href="{{ route('kekurangan_barang.outlet_sales') }}" class="btn btn-outline-primary">Penjualan Kekurangan</a>
+            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#inactiveMasterModal">
+                Outlet Nonaktif
+            </button>
             <button class="btn btn-primary"
                 data-bs-toggle="modal"
                 data-bs-target="#addModal">
@@ -94,24 +98,35 @@
                             </td>
                             <td width="150">
 
-                                <div class="d-flex justify-content-center gap-2">
+                                <div class="outlet-actions d-flex flex-column align-items-stretch gap-1">
 
                                     <button
-                                        class="btn btn-sm btn-outline-warning"
+                                        class="btn btn-sm btn-outline-warning w-100 text-nowrap"
                                         data-bs-toggle="modal"
                                         data-bs-target="#editModal{{ $outlet->id }}">
-                                        ✏️
+                                        Edit
                                     </button>
+
+                                    @if($canActivate)
+                                        <form action="{{ route('outlet.aktivasi', $outlet->id) }}" method="POST" class="m-0"
+                                            onsubmit="return confirm('Nonaktifkan outlet ini? Riwayat transaksi tetap tersimpan.')">
+                                            @csrf
+                                            @method('PATCH')
+                                            <input type="hidden" name="is_active" value="0">
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary w-100 text-nowrap">Nonaktifkan</button>
+                                        </form>
+                                    @endif
 
                                     <form action="{{ route('outlet.destroy',$outlet->id) }}"
                                         method="POST"
+                                        class="m-0"
                                         onsubmit="return confirm('Yakin ingin menghapus data ini?')">
                                         @csrf
                                         @method('DELETE')
                                         <button
                                             type="submit"
-                                            class="btn btn-sm btn-outline-danger">
-                                            🗑️
+                                            class="btn btn-sm btn-outline-danger w-100 text-nowrap">
+                                            Hapus
                                         </button>
                                     </form>
                                 </div>
@@ -278,4 +293,5 @@
     </div>
 
 </div>
+<x-inactive-master-modal title="Outlet Nonaktif" :endpoint="route('outlet.inactive')" />
 </x-app-layout>

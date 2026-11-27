@@ -22,12 +22,12 @@
     .sales-recap-table th,
     .sales-recap-table td {
         padding: .35rem .3rem;
-        font-size: .72rem;
     }
 
-    .sales-recap-table th {
-        font-size: .68rem;
-        white-space: nowrap;
+    @media screen {
+        table.table.sales-recap-table > :not(caption) > * > * {
+            font-size: .875rem !important;
+        }
     }
 
     .sales-recap-table .btn {
@@ -192,13 +192,13 @@
         <div class="card-body p-0">
             <form id="multi-print-form" method="GET" action="{{ route('penjualan_sales.print') }}" target="_blank">
                 <div class="table-responsive">
-                    <table class="table table-hover table-striped align-middle mb-0 sales-recap-table">
+                    <table class="table table-hover table-striped align-middle text-nowrap mb-0 sales-recap-table">
                         <thead class="table-dark">
                             <tr class="text-center">
                                 <th class="text-center" style="width: 42px;">
                                     <input type="checkbox" id="select-all" class="form-check-input" aria-label="Pilih semua nota pada halaman ini">
                                 </th>
-                                <th>No Faktur</th><th>Tanggal</th><th>Barang Keluar</th><th>Outlet</th><th>Pembayaran</th><th>Total</th><th>Status Pelunasan</th><th>Aksi</th>
+                                <th>No Faktur</th><th>Tanggal</th><th>Barang Keluar</th><th class="w-100">Outlet</th><th>Pembayaran</th><th>Total</th><th>Status Pelunasan</th><th>Aksi</th>
                             </tr>
                         </thead>
                         <tbody>

@@ -62,7 +62,7 @@ it('retains region date account and literal search filters on each giro instrume
     expect($rows->pluck('id')->unique()->all())->toBe([$balance->id]);
 });
 
-it('unions legacy giro without duplicating ledger origins and clears on the local calendar date', function () {
+it('unions legacy Giro without duplicating ledger origins and keeps scheduled instruments on hold', function () {
     $legacy = giroPerformanceBalance(1, ' Giro ');
     $ledger = giroPerformanceBalance(2, 'Giro');
     GiroHold::create(['financial_balance_id' => $ledger->id, 'origin_type' => 'original',
@@ -70,11 +70,12 @@ it('unions legacy giro without duplicating ledger origins and clears on the loca
         'issued_at' => '2026-10-09 10:00:00', 'clearing_date' => '2026-10-10']);
     $query = app(GiroStatusQuery::class);
     $rows = $query->query('piutang', [], CarbonImmutable::parse('2026-10-09 16:01:00', 'UTC'))->get()->keyBy('balance_id');
-    expect($rows)->toHaveCount(2)->and($rows[$legacy->id]->original_amount)->toBe(1000)
+    expect($rows)->toHaveCount(2)->and($rows[$legacy->id]->original_amount)->toBe(700)
         ->and($rows[$legacy->id]->remaining_amount)->toBe(700)
+        ->and($rows[$legacy->id]->paid_amount)->toBe(0)
         ->and($rows[$legacy->id]->giro_status)->toBe('hold')
         ->and($rows[$ledger->id]->original_amount)->toBe(500)
-        ->and($rows[$ledger->id]->giro_status)->toBe('cair');
-    expect($query->query('piutang', ['status' => ['hold']], CarbonImmutable::parse('2026-10-10', 'Asia/Makassar'))->count())->toBe(1);
+        ->and($rows[$ledger->id]->giro_status)->toBe('hold');
+    expect($query->query('piutang', ['status' => ['hold']], CarbonImmutable::parse('2026-10-10', 'Asia/Makassar'))->count())->toBe(2);
     expect($query->query('utang', [], now())->count())->toBe(0);
 });

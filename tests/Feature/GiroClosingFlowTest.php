@@ -112,10 +112,10 @@ it('routes new transfer settlements and cleared giro to bank while preserving le
 
     expect($summary['receivable_payments'])->toBe(10000)
         ->and($summary['payable_payments'])->toBe(5000)
-        ->and($summary['giro_receivable_cair'])->toBe(7000)
+        ->and($summary['giro_receivable_cair'])->toBe(0)
         ->and($summary['giro_payable_cair'])->toBe(0)
-        ->and($summary['fresh_money'])->toBe(12000)
-        ->and($summary['fresh_money_bank'])->toBe(45000)
+        ->and($summary['fresh_money'])->toBe(5000)
+        ->and($summary['fresh_money_bank'])->toBe(20000)
         ->and($summary['calculation_details']['detail_rows']['bank_settlements'])->toHaveCount(2)
-        ->and($summary['calculation_details']['detail_rows']['bank_giro_cair'])->toHaveCount(3);
+        ->and($summary['calculation_details']['detail_rows']['bank_giro_cair'])->toBeEmpty();
 });

@@ -245,6 +245,8 @@ class NavigationAccess
             $routeName === 'pelunasan.utang' => 'pelunasan_utang',
             $routeName === 'pelunasan.status_hold_piutang' => 'pelunasan_hold_piutang',
             $routeName === 'pelunasan.status_hold_utang' => 'pelunasan_hold_utang',
+            in_array($routeName, ['pelunasan.giro_payment.create', 'pelunasan.giro_payment.store'], true)
+                => $request?->route('accountType') === 'piutang' ? 'pelunasan_hold_piutang' : 'pelunasan_hold_utang',
             Str::startsWith($routeName, 'pelunasan.') => null,
 
             $routeName === 'sales_incentive.settings' || $routeName === 'sales_incentive.settings.update' => 'insentif_settings',

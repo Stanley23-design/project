@@ -28,7 +28,7 @@ it('reads overlapping closing sources once instead of loading each invoice twice
     }
 });
 
-it('includes only the selected calendar day for legacy and ledger giro clearing', function () {
+it('does not auto clear legacy or ledger Giro by scheduled date', function () {
     foreach (['2026-10-08', '2026-10-09', '2026-10-10', null] as $i => $date) {
         $balance = FinancialBalance::create(['account_type' => 'piutang', 'source_type' => 'penjualan_kantor',
             'source_id' => $i + 1, 'source_code' => 'BOUNDARY-'.$i, 'party_name' => 'Boundary',
@@ -43,9 +43,11 @@ it('includes only the selected calendar day for legacy and ledger giro clearing'
     $queries = [];
     DB::listen(function ($event) use (&$queries) { $queries[] = $event->sql; });
     $summary = app(DailyClosingCalculator::class)->calculate('2026-10-09');
-    expect($summary['fresh_money_bank'])->toBe(100);
+    expect($summary['fresh_money_bank'])->toBe(0)
+        ->and($summary['giro_receivable_cair'])->toBe(0);
     $dayBefore = app(DailyClosingCalculator::class)->calculate('2026-10-08');
-    expect($dayBefore['giro_receivable_cair'])->toBe(100);
+    expect($dayBefore['giro_receivable_cair'])->toBe(0)
+        ->and($dayBefore['fresh_money'])->toBe(0);
     expect(collect($queries)->filter(fn ($sql) => str_contains($sql, 'financial_balances') || str_contains($sql, 'giro_holds'))
         ->filter(fn ($sql) => str_contains(strtolower($sql), 'date(')))->toBeEmpty();
 });

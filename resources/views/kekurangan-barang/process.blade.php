@@ -235,4 +235,36 @@
 })();
 </script>
 
+@if($isOutlet)
+<style>
+    #outletSelect + .select2-container { width: 100% !important; }
+    #outletSelect + .select2-container .select2-selection--single {
+        height: calc(1.5em + .75rem + 2px);
+        border: 2px solid #6c757d;
+        border-radius: .375rem;
+    }
+    #outletSelect + .select2-container .select2-selection__rendered {
+        color: #212529;
+        line-height: 1.5;
+        padding: .375rem 2.25rem .375rem .75rem;
+    }
+    #outletSelect + .select2-container .select2-selection__arrow {
+        height: 100%;
+        right: .5rem;
+    }
+</style>
+<link href="{{ asset('vendor/select2/css/select2.min.css') }}" rel="stylesheet">
+<script src="{{ asset('vendor/jquery/jquery-3.7.1.min.js') }}"></script>
+<script src="{{ asset('vendor/select2/js/select2.min.js') }}"></script>
+<script>
+    if (window.jQuery && jQuery.fn.select2) {
+        jQuery('#outletSelect').select2({
+            placeholder: '-- Pilih Outlet --',
+            allowClear: true,
+            width: '100%',
+        });
+    }
+</script>
+@endif
+
 </x-app-layout>

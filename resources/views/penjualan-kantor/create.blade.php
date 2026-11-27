@@ -12,9 +12,7 @@
     $creditDays = $isEdit && $pembayaran?->tgl_cairkredit
         ? max(0, (int) $penjualanKantor->tanggal_penjualan->diffInDays($pembayaran->tgl_cairkredit, false))
         : 0;
-    $giroDays = $isEdit && $pembayaran?->tgl_cairgiro
-        ? max(0, (int) $penjualanKantor->tanggal_penjualan->diffInDays($pembayaran->tgl_cairgiro, false))
-        : 0;
+    $giroDate = $pembayaran?->tgl_cairgiro?->format('Y-m-d') ?? now()->toDateString();
     $stockAdjustments ??= [];
 @endphp
 
@@ -82,15 +80,21 @@
             </div>
             <div class="card-body">
                 <div class="row g-3">
-                    <div class="col-md-4">
+                    <div class="{{ $isEdit ? 'col-md-4' : 'col-md-3' }}">
                         <label class="form-label">No Transaksi (Kd Nota Beli)</label>
                         <input type="text" name="kd_nota_beli" class="form-control" value="{{ old('kd_nota_beli', $isEdit ? $penjualanKantor->kd_nota_beli : $kd_nota_beli) }}" required {{ $isEdit ? 'readonly' : '' }} placeholder="Masukkan Kd Nota Beli">
                     </div>
-                    <div class="col-md-4">
+                    @unless($isEdit)
+                        <div class="col-md-3">
+                            <label class="form-label">Kode Nota Manual (Opsional)</label>
+                            <input type="text" name="kode_nota_manual" class="form-control" value="{{ old('kode_nota_manual') }}" maxlength="255" autocomplete="off">
+                        </div>
+                    @endunless
+                    <div class="{{ $isEdit ? 'col-md-4' : 'col-md-3' }}">
                         <label class="form-label">Tanggal Penjualan</label>
                         <input type="datetime-local" name="tanggal_penjualan" id="tanggalPenjualan" class="form-control" value="{{ $transactionDate }}" required>
                     </div>
-                    <div class="col-md-4">
+                    <div class="{{ $isEdit ? 'col-md-4' : 'col-md-3' }}">
                         <label class="form-label">Nama Outlet</label>
                         <select name="outlet_id" class="form-select" id="outletSelect" required>
                             <option value="">-- Pilih Outlet --</option>
@@ -216,8 +220,8 @@
                     </div>
                     <div class="col-md-4" id="hariCairGiroGroup" style="display:none;">
                         <label class="form-label">Hari Cair Giro</label>
-                        <input type="number" name="hari_cair_giro" class="form-control" id="hariCairGiro" value="{{ old('hari_cair_giro', $giroDays) }}" min="0" placeholder="Masukkan jumlah hari">
-                        <small class="text-muted">Contoh: 30 hari dari hari ini</small>
+                        <input type="date" name="hari_cair_giro" class="form-control" id="hariCairGiro" value="{{ old('hari_cair_giro', $giroDate) }}">
+                        <small class="text-muted">Pilih tanggal pencairan Giro.</small>
                     </div>
                     <div class="col-md-4" id="noGiroGroup" style="display:none;">
                         <label class="form-label">Nomor Giro</label>
@@ -922,19 +926,19 @@
 
     if (hariCairGiro) {
         hariCairGiro.addEventListener('input', function () {
-            tglCairGiro.value = calculateDate(this.value);
+            tglCairGiro.value = this.value;
         });
     }
 
     document.getElementById('tanggalPenjualan')?.addEventListener('change', function () {
         if (hariCairKreditGroup.style.display !== 'none') tglCairKredit.value = calculateDate(hariCairKredit.value);
-        if (hariCairGiroGroup.style.display !== 'none') tglCairGiro.value = calculateDate(hariCairGiro.value);
+        if (hariCairGiroGroup.style.display !== 'none') tglCairGiro.value = hariCairGiro.value;
     });
     updateOutletInfo();
     jenisPembayaran?.dispatchEvent(new Event('change'));
     updateIncentiveInfo();
     if (hariCairKreditGroup.style.display !== 'none') tglCairKredit.value = calculateDate(hariCairKredit.value);
-    if (hariCairGiroGroup.style.display !== 'none') tglCairGiro.value = calculateDate(hariCairGiro.value);
+    if (hariCairGiroGroup.style.display !== 'none') tglCairGiro.value = hariCairGiro.value;
 
 })();
 </script>

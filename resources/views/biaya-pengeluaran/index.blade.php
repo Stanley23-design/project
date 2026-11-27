@@ -136,7 +136,6 @@
                                     <td class="text-center">
                                         <div class="d-flex justify-content-center gap-1">
                                             <a href="{{ route('biaya_pengeluaran.show', $record) }}" class="btn btn-sm btn-outline-primary">Detail</a>
-                                            <a href="{{ route('biaya_pengeluaran.cetak', $record) }}" class="btn btn-sm btn-outline-secondary">Cetak</a>
                                         </div>
                                     </td>
                                 </tr>

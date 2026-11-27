@@ -28,9 +28,7 @@
     $creditDays = $pembayaran?->tgl_cairkredit && $pembayaran->tgl_cairkredit->isFuture()
         ? (int) now()->startOfDay()->diffInDays($pembayaran->tgl_cairkredit->copy()->startOfDay())
         : 0;
-    $giroDays = $pembayaran?->tgl_cairgiro && $pembayaran->tgl_cairgiro->isFuture()
-        ? (int) now()->startOfDay()->diffInDays($pembayaran->tgl_cairgiro->copy()->startOfDay())
-        : 0;
+    $giroDate = $pembayaran?->tgl_cairgiro?->format('Y-m-d') ?? now()->toDateString();
 @endphp
 
 <div class="container py-5">
@@ -71,7 +69,13 @@
                         <label class="form-label">No Transaksi</label>
                         <input type="text" name="kd_nota_p" value="{{ old('kd_nota_p', $isEdit ? $pembelianBarang->kd_nota_p : $kd_nota_p) }}" class="form-control" readonly>
                     </div>
-                    <div class="col-md-8">
+                    @unless($isEdit)
+                        <div class="col-md-4">
+                            <label class="form-label">Kode Nota Manual (Opsional)</label>
+                            <input type="text" name="kode_nota_manual" value="{{ old('kode_nota_manual') }}" class="form-control" maxlength="255" autocomplete="off">
+                        </div>
+                    @endunless
+                    <div class="{{ $isEdit ? 'col-md-8' : 'col-md-4' }}">
                         <label class="form-label">Nama Distributor/Supplier</label>
                         <select name="distributor_id" id="purchaseDistributor" class="form-select" required>
                             <option value="">-- Pilih Distributor/Supplier --</option>
@@ -196,7 +200,7 @@
                     </div>
                     <div class="col-md-3" id="hariCairGiroGroup" style="display:none;">
                         <label class="form-label">Hari Cair Giro</label>
-                        <input type="number" name="hari_cair_giro" class="form-control" id="hariCairGiro" value="{{ old('hari_cair_giro', $giroDays) }}" min="0">
+                        <input type="date" name="hari_cair_giro" class="form-control" id="hariCairGiro" value="{{ old('hari_cair_giro', $giroDate) }}">
                     </div>
                     <div class="col-md-3" id="noGiroGroup" style="display:none;">
                         <label class="form-label">Nomor Giro</label>
@@ -705,7 +709,7 @@
         if (!isGiro) noGiroInput.value = '';
         tglCairGiroGroup.style.display = isGiro ? '' : 'none';
         if (isCredit) tglCairKredit.value = localDateAfter(hariCairKredit.value);
-        if (isGiro) tglCairGiro.value = localDateAfter(hariCairGiro.value);
+        if (isGiro) tglCairGiro.value = hariCairGiro.value;
     }
 
     jenisPembayaran.addEventListener('change', updatePaymentFields);
@@ -713,7 +717,7 @@
         tglCairKredit.value = localDateAfter(hariCairKredit.value);
     });
     hariCairGiro.addEventListener('input', () => {
-        tglCairGiro.value = localDateAfter(hariCairGiro.value);
+        tglCairGiro.value = hariCairGiro.value;
     });
     updatePaymentFields();
 

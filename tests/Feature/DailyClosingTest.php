@@ -171,6 +171,7 @@ it('groups every source by system input day and calculates fresh money once', fu
         'jenis_pembayaran_id' => $cash->id,
         'total_bayar' => 100000,
         'sts_lunas' => true,
+        'tgl_lunas' => $inputTime,
         'sts_batal' => false,
         'bonus' => [[
             'barang_id' => $bonusProduct->id,
@@ -205,6 +206,7 @@ it('groups every source by system input day and calculates fresh money once', fu
         'nama_user' => $user->name,
         'jenis_pembayaran_id' => $cash->id,
         'sts_lunas' => true,
+        'tgl_lunas' => $inputTime,
         'sts_batal' => false,
         'bonus' => [[
             'barang_id' => $bonusProduct->id,
@@ -243,6 +245,7 @@ it('groups every source by system input day and calculates fresh money once', fu
         'subtotal' => 500000,
         'total_bayar' => 500000,
         'sts_lunas' => true,
+        'tgl_lunas' => $inputTime,
         'sts_batal' => false,
     ]);
     $routeCashSale->bonuses()->create([
@@ -305,7 +308,7 @@ it('groups every source by system input day and calculates fresh money once', fu
         'account_type' => FinancialBalance::TYPE_RECEIVABLE,
         'user_id' => $user->id,
         'nama_user' => $user->name,
-        'tanggal_pelunasan' => '2026-07-05 12:00:00',
+        'tanggal_pelunasan' => '2026-07-06 12:00:00',
         'metode' => 'cash',
         'total_bayar' => 60000,
         'saldo_sebelum' => 100000,
@@ -318,7 +321,7 @@ it('groups every source by system input day and calculates fresh money once', fu
         'account_type' => FinancialBalance::TYPE_PAYABLE,
         'user_id' => $user->id,
         'nama_user' => $user->name,
-        'tanggal_pelunasan' => '2026-07-05 12:30:00',
+        'tanggal_pelunasan' => '2026-07-06 12:30:00',
         'metode' => 'transfer',
         'total_bayar' => 70000,
         'saldo_sebelum' => 100000,
@@ -448,7 +451,7 @@ it('groups every source by system input day and calculates fresh money once', fu
         ->assertSee('Pemutihan / Barang Rusak (Informasi)')
         ->assertSee('Pemutihan / Barang Rusak (Informasi saja)')
         ->assertSee('Rp 640.000,-')
-        ->assertSee('Nota bertanggal hari lain tetap masuk ke sini');
+        ->assertSee('Closing menyimpan snapshot permanen dan membuat backup database di folder POS_BACKUP.');
 
     $this->actingAs($user)
         ->post(route('daily_closing.store'), ['closing_date' => '2026-07-06'])

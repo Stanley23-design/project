@@ -301,10 +301,71 @@ it('prints selected piutang and utang notes in separate landscape recap tables',
         ]))
         ->assertOk()
         ->assertSee('Rekap Utang')
-        ->assertSee('Nama Distributor')
+        ->assertSee('Distributor')
         ->assertSee('Total Utang')
-        ->assertSee('Sisa Utang')
+        ->assertDontSee('Sisa Utang')
         ->assertSee('Grand Total Utang')
         ->assertSee($payable->source_code)
         ->assertDontSee($credit->source_code);
+});
+
+it('adds multiple manually selected piutang notes from other wilayahs without duplicates', function () {
+    config(['view.compiled' => sys_get_temp_dir()]);
+
+    $user = User::factory()->create();
+    $wilayahA = Wilayah::create(['nama_wilayah' => 'Wilayah A Manual Test']);
+    $wilayahB = Wilayah::create(['nama_wilayah' => 'Wilayah B Manual Test']);
+    $wilayahC = Wilayah::create(['nama_wilayah' => 'Wilayah C Manual Test']);
+    $status = StatusOutlet::create(['nama_status_outlet' => 'Grosir Manual Test']);
+    $outletA = Outlet::create(['nama_outlet' => 'Outlet A Manual Test', 'id_status_outlet' => $status->id, 'id_wilayah' => $wilayahA->id, 'no_telp' => '081234560001']);
+    $outletB = Outlet::create(['nama_outlet' => 'Outlet B Manual Test', 'id_status_outlet' => $status->id, 'id_wilayah' => $wilayahB->id, 'no_telp' => '081234560002']);
+    $outletC = Outlet::create(['nama_outlet' => 'Outlet C Manual Test', 'id_status_outlet' => $status->id, 'id_wilayah' => $wilayahC->id, 'no_telp' => '081234560003']);
+    $attributes = [
+        'account_type' => FinancialBalance::TYPE_RECEIVABLE,
+        'source_type' => FinancialBalance::SOURCE_OFFICE_SALE,
+        'transaction_date' => '2026-08-10 10:00:00',
+        'payment_type' => 'Kredit',
+        'original_amount' => 100000,
+        'paid_amount' => 0,
+        'deduction_amount' => 0,
+        'remaining_amount' => 100000,
+        'status' => FinancialBalance::STATUS_UNPAID,
+    ];
+    $wilayahANota = FinancialBalance::create($attributes + [
+        'source_id' => 9001, 'source_code' => 'PKN-WILAYAH-A-MANUAL', 'outlet_id' => $outletA->id, 'party_name' => $outletA->nama_outlet,
+    ]);
+    $wilayahBNota = FinancialBalance::create($attributes + [
+        'source_id' => 9002, 'source_code' => 'PKN-WILAYAH-B-MANUAL', 'outlet_id' => $outletB->id, 'party_name' => $outletB->nama_outlet,
+    ]);
+    $wilayahCNota = FinancialBalance::create($attributes + [
+        'source_id' => 9003, 'source_code' => 'PKN-WILAYAH-C-MANUAL', 'outlet_id' => $outletC->id, 'party_name' => $outletC->nama_outlet,
+    ]);
+
+    $response = $this->actingAs($user)->get(route('pelunasan.piutang', [
+        'wilayah_ids' => [$wilayahA->id],
+        'manual_nota' => [$wilayahBNota->source_code, $wilayahCNota->source_code, '', $wilayahBNota->source_code],
+    ]))->assertOk();
+
+    expect($response->viewData('records')->getCollection()->modelKeys())
+        ->toContain($wilayahANota->id, $wilayahBNota->id, $wilayahCNota->id)
+        ->and($response->viewData('records')->total())->toBe(3)
+        ->and($response->viewData('totalOriginal'))->toBe(300000);
+    $response->assertSee('id="toggle-manual-nota"', false)
+        ->assertSee('name="manual_nota[]"', false)
+        ->assertSee('+ Tambah Nota')
+        ->assertSee('name="wilayah_ids[]"', false);
+
+    $duplicateResponse = $this->actingAs($user)->get(route('pelunasan.piutang', [
+        'wilayah_ids' => [$wilayahA->id],
+        'manual_nota' => $wilayahANota->source_code,
+    ]))->assertOk();
+    expect($duplicateResponse->viewData('records')->total())->toBe(1)
+        ->and($duplicateResponse->viewData('records')->getCollection()->modelKeys())->toBe([$wilayahANota->id]);
+
+    $legacyScalarResponse = $this->actingAs($user)->get(route('pelunasan.piutang', [
+        'wilayah_ids' => [$wilayahA->id],
+        'manual_nota' => $wilayahBNota->source_code,
+    ]))->assertOk();
+    expect($legacyScalarResponse->viewData('records')->total())->toBe(2)
+        ->and($legacyScalarResponse->viewData('records')->getCollection()->modelKeys())->toContain($wilayahBNota->id);
 });

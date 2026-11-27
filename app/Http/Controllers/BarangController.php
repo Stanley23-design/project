@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Barang;
 use App\Models\ReturBarang;
 use App\Models\Satuan;
+use App\Services\MasterDataUsage;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +18,7 @@ class BarangController extends Controller
     {
         $search = $request->search;
 
-        $barangs = Barang::with('satuan')
+        $barangs = Barang::active()->with('satuan')
             ->when($search, function ($query) use ($search) {
                 $query->where('nama_barang', 'like', "%{$search}%");
             })
@@ -27,6 +28,34 @@ class BarangController extends Controller
 
         $satuans = Satuan::all();
         return view('barang.index', compact('barangs', 'search', 'satuans'));
+    }
+
+    public function inactive()
+    {
+        return view('components.inactive-master-rows', [
+            'records' => Barang::where('is_active', false)->latest('id')->simplePaginate(10, ['id', 'nama_barang']),
+            'nameColumn' => 'nama_barang',
+            'nameHeading' => 'Nama Barang',
+            'activationRoute' => 'barang.aktivasi',
+        ]);
+    }
+
+    public function updateActivation(Request $request, int $id)
+    {
+        $validated = $request->validate(['is_active' => 'required|boolean', 'from_inactive' => 'sometimes|boolean']);
+        $active = (bool) $validated['is_active'];
+
+        DB::transaction(function () use ($id, $active) {
+            $barang = Barang::lockForUpdate()->findOrFail($id);
+            if (!$active && $barang->is_active && ($location = MasterDataUsage::stockLocation($barang))) {
+                throw ValidationException::withMessages(['is_active' => "Barang tidak dapat dinonaktifkan karena masih ada di {$location}."]);
+            }
+            $barang->is_active = $active;
+            $barang->save();
+        }, 3);
+
+        return redirect()->route('barang.index', $request->boolean('from_inactive') ? ['show_nonaktif' => 1] : [])
+            ->with('success', $active ? 'Barang berhasil diaktifkan kembali.' : 'Barang berhasil dinonaktifkan.');
     }
 
     public function store(Request $request)
@@ -77,6 +106,7 @@ class BarangController extends Controller
                     'barang_id' => 'Master barang tidak ditemukan.',
                 ]);
             }
+            MasterDataUsage::requireActive($barang, 'barang_id');
 
             $unit = strtolower($validated['jenis']);
             $stockColumn = $this->stockColumnForUnit($unit);
@@ -183,12 +213,14 @@ class BarangController extends Controller
             Satuan::findOrFail($validated['id_satuan']),
         ));
 
-        $barang = Barang::findOrFail($id);
-        $barang->update($validated);
-        $barang->load('satuan');
-        $barang->normalizeStockToDus();
-        $barang->grand_total = (int) $barang->qtystok * (int) $barang->harga_modal;
-        $barang->save();
+        DB::transaction(function () use ($id, $validated) {
+            $barang = Barang::lockForUpdate()->findOrFail($id);
+            MasterDataUsage::requireActive($barang, 'is_active');
+            $barang->fill($validated)->load('satuan');
+            $barang->normalizeStockToDus();
+            $barang->grand_total = (int) $barang->qtystok * (int) $barang->harga_modal;
+            $barang->save();
+        }, 3);
 
         return redirect()->route('barang.index')
             ->with('success', '✅ Data barang berhasil diperbarui.');
@@ -196,9 +228,13 @@ class BarangController extends Controller
 
     public function destroy($id)
     {
-        $barang = Barang::findOrFail($id);
-
-        $barang->delete();
+        DB::transaction(function () use ($id) {
+            $barang = Barang::lockForUpdate()->findOrFail($id);
+            if (MasterDataUsage::stockLocation($barang) || MasterDataUsage::barangHasHistory($barang)) {
+                throw ValidationException::withMessages(['barang' => 'Barang memiliki stok atau riwayat transaksi dan tidak boleh dihapus.']);
+            }
+            $barang->delete();
+        }, 3);
 
         return redirect()->route('barang.index')
             ->with('success', '🗑️ Data barang berhasil dihapus.');

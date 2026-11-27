@@ -64,7 +64,7 @@
                             <td>{{ $record->items->sum('qty_retur') }} unit<br><small class="text-muted">{{ $record->items->count() }} jenis</small></td>
                             <td class="fw-semibold">{{ $remaining }} unit</td>
                             <td><span class="badge {{ $status[1] }}">{{ $status[0] }}</span></td>
-                            <td><a href="{{ route('retur_barang.show', $record) }}" class="btn btn-sm btn-outline-primary">Detail / Proses</a></td>
+                            <td><a href="{{ route('retur_barang.show', $record) }}" class="btn btn-sm btn-outline-primary">Details</a></td>
                         </tr>
                     @empty
                         <tr><td colspan="8" class="text-center text-muted py-5">Belum ada transaksi retur.</td></tr>

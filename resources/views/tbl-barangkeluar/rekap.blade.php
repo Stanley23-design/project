@@ -106,7 +106,7 @@
                                 <td>{{ $record->NO_PLAT ?? '-' }}</td>
                                 <td><span class="badge {{ $statusClosing[1] }}">{{ $statusClosing[0] }}</span></td>
                                 <td>
-                                    <a href="{{ route('tbl_barangkeluar.detail', $record->id) }}" class="btn btn-sm btn-primary">Detail</a>
+                                    <a href="{{ route('tbl_barangkeluar.detail', $record->id) }}" class="btn btn-sm btn-outline-primary">Details</a>
                                 </td>
                             </tr>
                         @empty

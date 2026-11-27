@@ -70,7 +70,7 @@
                                 <td class="text-center">{{ $record->items->count() ?: count($record->INFO_KELEBIHANBARANG ?? []) }}</td>
                                 <td class="text-center"><span class="badge {{ $record->status_badge }}">{{ $record->status_label }}</span></td>
                                 <td class="text-center">
-                                    <a href="{{ route('tbl_kelebihanbarang.show', $record) }}" class="btn btn-sm btn-primary">Detail</a>
+                                    <a href="{{ route('tbl_kelebihanbarang.show', $record) }}" class="btn btn-sm btn-outline-primary">Details</a>
                                 </td>
                             </tr>
                         @empty

@@ -126,6 +126,9 @@ class TblKelebihanbarangController extends Controller
                     'items' => 'Salah satu barang tidak berasal dari Barang Keluar yang dipilih.',
                 ]);
             }
+            Barang::whereIn('id', $routeItems->pluck('ID_BARANG')->filter()->unique())
+                ->orderBy('id')->lockForUpdate()->get()
+                ->each(fn (Barang $barang) => \App\Services\MasterDataUsage::requireActive($barang, 'items'));
 
             $code = $this->nextReferenceCode(true);
             $jsonItems = $selected->map(function ($row, $lineId) use ($routeItems) {
@@ -300,7 +303,7 @@ class TblKelebihanbarangController extends Controller
             $selectedQuantities[$item->id] = $qty;
         }
 
-        $outlets = Outlet::with(['statusOutlet', 'wilayah'])
+        $outlets = Outlet::active()->with(['statusOutlet', 'wilayah'])
             ->where('id_wilayah', $tblKelebihanbarang->barangKeluar?->ID_WILAYAH)
             ->orderBy('nama_outlet')
             ->get();
@@ -322,7 +325,7 @@ class TblKelebihanbarangController extends Controller
             'outlet_id' => [
                 'required',
                 'integer',
-                Rule::exists('outlets', 'id')->where('id_wilayah', $wilayahId),
+                Rule::exists('outlets', 'id')->where('id_wilayah', $wilayahId)->where('is_active', true),
             ],
             'transaction_at' => 'required|date',
             'catatan' => 'nullable|string|max:1000',
@@ -364,6 +367,9 @@ class TblKelebihanbarangController extends Controller
                     'items' => 'Salah satu barang tidak berasal dari transaksi kelebihan yang dipilih.',
                 ]);
             }
+
+            $outlet = Outlet::lockForUpdate()->findOrFail($validated['outlet_id']);
+            \App\Services\MasterDataUsage::requireActive($outlet, 'outlet_id');
 
             $process = KelebihanBarangProcess::create([
                 'KELEBIHAN_BARANG_ID' => $header->id,
@@ -655,7 +661,7 @@ class TblKelebihanbarangController extends Controller
                 default => 'Belum Closing',
             },
             'can_create' => (int) $record->CLOSING === TblBarangkeluar::STATUS_BELUM_CLOSING,
-            'items' => $record->items->map(function (TblBarangkeluarItem $item) {
+            'items' => $record->items->filter(fn ($item) => $item->barang?->is_active !== false)->map(function (TblBarangkeluarItem $item) {
                 $info = $item->INFO_BARANG ?? [];
 
                 return [

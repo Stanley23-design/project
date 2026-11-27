@@ -6,7 +6,9 @@ use App\Models\Outlet;
 use App\Models\StatusOutlet;
 use App\Models\Wilayah;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
+use App\Services\MasterDataUsage;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class OutletController extends Controller
 {
@@ -14,8 +16,8 @@ class OutletController extends Controller
     {
         $search = $request->search;
 
-        $outlets = Outlet::with(['statusOutlet', 'wilayah'])
-            ->when($search, function ($query) use ($search) {
+        $outlets = Outlet::active()->with(['statusOutlet', 'wilayah'])
+            ->when($search, fn ($query) => $query->where(function ($query) use ($search) {
                 $query->where('nama_outlet', 'like', "%{$search}%")
                       ->orWhereHas('statusOutlet', function ($q) use ($search) {
                           $q->where('nama_status_outlet', 'like', "%{$search}%");
@@ -23,12 +25,36 @@ class OutletController extends Controller
                       ->orWhereHas('wilayah', function ($q) use ($search) {
                           $q->where('nama_wilayah', 'like', "%{$search}%");
                       });
-            })
+            }))
             ->orderBy('id', 'desc')
             ->paginate(10)
             ->appends($request->all());
 
         return view('outlet.nama', compact('outlets', 'search'));
+    }
+
+    public function inactive()
+    {
+        return view('components.inactive-master-rows', [
+            'records' => Outlet::where('is_active', false)->latest('id')->simplePaginate(10, ['id', 'nama_outlet']),
+            'nameColumn' => 'nama_outlet',
+            'nameHeading' => 'Nama Outlet',
+            'activationRoute' => 'outlet.aktivasi',
+        ]);
+    }
+
+    public function updateActivation(Request $request, int $id)
+    {
+        $validated = $request->validate(['is_active' => 'required|boolean', 'from_inactive' => 'sometimes|boolean']);
+        $active = (bool) $validated['is_active'];
+        DB::transaction(function () use ($id, $active) {
+            $outlet = Outlet::lockForUpdate()->findOrFail($id);
+            $outlet->is_active = $active;
+            $outlet->save();
+        }, 3);
+
+        return redirect()->route('outlet.index', $request->boolean('from_inactive') ? ['show_nonaktif' => 1] : [])
+            ->with('success', $active ? 'Outlet berhasil diaktifkan kembali.' : 'Outlet berhasil dinonaktifkan.');
     }
 
     public function store(Request $request)
@@ -72,9 +98,13 @@ class OutletController extends Controller
 
     public function destroy($id)
     {
-        $outlet = Outlet::findOrFail($id);
-
-        $outlet->delete();
+        DB::transaction(function () use ($id) {
+            $outlet = Outlet::lockForUpdate()->findOrFail($id);
+            if (MasterDataUsage::outletHasHistory($outlet)) {
+                throw ValidationException::withMessages(['outlet' => 'Outlet memiliki riwayat transaksi. Gunakan Nonaktifkan.']);
+            }
+            $outlet->delete();
+        });
 
         return redirect()->route('outlet.index')
             ->with('success', '🗑️ Data outlet berhasil dihapus.');
