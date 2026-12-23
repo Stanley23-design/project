@@ -12,6 +12,10 @@
     $freshMoneySales = (int) ($salesDetails['cash_for_fresh_money']
         ?? (($summary['sales_cash_transfer'] ?? 0) - ($details['bank']['office_sales_transfer'] ?? 0) - ($details['bank']['route_sales_transfer'] ?? 0)));
     $bankDetails = $details['bank'] ?? [];
+    $bankTransferNet = (int) ($bankDetails['office_sales_transfer'] ?? 0)
+        + (int) ($bankDetails['route_sales_transfer'] ?? 0)
+        + (int) ($bankDetails['pelunasan_transfer_piutang'] ?? 0)
+        - (int) ($bankDetails['pelunasan_transfer_utang'] ?? 0);
     $formatMoney = fn ($amount) => 'Rp '.number_format((int) $amount, 0, ',', '.').',-';
     $closingDetailCards = [
         'purchases_cash_transfer' => ['id' => 'closingDetailPurchasesCash', 'title' => 'Beli Barang Cash / Transfer', 'amount' => $summary['purchases_cash_transfer'] ?? 0],
@@ -136,6 +140,7 @@
                 <small>
                     Pembayaran Kantor {{ $formatMoney($salesDetails['office_cash_transfer'] ?? 0) }}
                     · Sales {{ $formatMoney($salesDetails['route_cash_transfer'] ?? 0) }}
+                    · Kredit → Transfer {{ $formatMoney($salesDetails['credit_transfer_settlements'] ?? 0) }}
                 </small>
             </div>
         </div>
@@ -327,10 +332,9 @@
                 <div class="fresh-money-bank">
                     <span>Fresh Money Bank</span>
                     <strong>{{ $formatMoney($freshMoneyBank) }}</strong>
-                    <small>Termasuk penjualan Transfer, Pelunasan Transfer, dan pembayaran Giro manual</small>
+                    <small>Termasuk transaksi Transfer dan pembayaran Giro manual</small>
                     <small class="d-block mt-2">
-                        Penjualan Transfer {{ $formatMoney(($bankDetails['office_sales_transfer'] ?? 0) + ($bankDetails['route_sales_transfer'] ?? 0)) }}
-                        · Pelunasan Transfer net {{ $formatMoney(($bankDetails['pelunasan_transfer_piutang'] ?? 0) - ($bankDetails['pelunasan_transfer_utang'] ?? 0)) }}
+                        Transfer net {{ $formatMoney($bankTransferNet) }}
                         · Giro cair net {{ $formatMoney(($bankDetails['giro_piutang_cair'] ?? 0) - ($bankDetails['giro_utang_cair'] ?? 0)) }}
                     </small>
                 </div>

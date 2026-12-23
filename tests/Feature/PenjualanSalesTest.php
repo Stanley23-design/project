@@ -599,6 +599,63 @@ it('edits a route sale and reconciles sale plus bonus route stock', function () 
         ->and($balance->remaining_amount)->toBe(0);
 });
 
+it('keeps the Sales credit due date when only the description is edited', function () {
+    $context = penjualanSalesContext();
+    $payload = validPenjualanSalesPayload($context);
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id;
+    $payload['hari_cair_kredit'] = 7;
+
+    $this->actingAs($context['user'])
+        ->post(route('penjualan_sales.store'), $payload)
+        ->assertSessionHasNoErrors();
+    $sale = PenjualanSales::firstOrFail();
+    expect($sale->tgl_cairkredit->toDateString())->toBe('2026-07-26');
+    $stockBeforeEdit = $context['line']->fresh()->SISA_QTY;
+    $totalBeforeEdit = $sale->total_bayar;
+
+    $editPage = $this->actingAs($context['user'])
+        ->get(route('penjualan_sales.edit', $sale))
+        ->assertOk();
+    preg_match('/name="hari_cair_kredit"[^>]*value="(\d+)"/', $editPage->getContent(), $creditDayMatch);
+    $shownCreditDays = (int) ($creditDayMatch[1] ?? -1);
+
+    $editPayload = $payload;
+    $editPayload['hari_cair_kredit'] = $shownCreditDays;
+    $editPayload['keterangan'] = 'Hanya keterangan diubah';
+    $this->actingAs($context['user'])
+        ->put(route('penjualan_sales.update', $sale), $editPayload)
+        ->assertRedirect(route('penjualan_sales.show', $sale))
+        ->assertSessionHasNoErrors();
+
+    $sale->refresh();
+    expect($sale->tgl_cairkredit->toDateString())->toBe('2026-07-26')
+        ->and($shownCreditDays)->toBe(7)
+        ->and($sale->keterangan)->toBe('Hanya keterangan diubah')
+        ->and($sale->total_bayar)->toBe($totalBeforeEdit)
+        ->and($context['line']->fresh()->SISA_QTY)->toBe($stockBeforeEdit);
+});
+
+it('recalculates the Sales due date when credit days are intentionally changed', function () {
+    $context = penjualanSalesContext();
+    $payload = validPenjualanSalesPayload($context);
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id;
+    $payload['hari_cair_kredit'] = 7;
+
+    $this->actingAs($context['user'])
+        ->post(route('penjualan_sales.store'), $payload)
+        ->assertSessionHasNoErrors();
+    $sale = PenjualanSales::firstOrFail();
+    expect($sale->tgl_cairkredit->toDateString())->toBe('2026-07-26');
+
+    $payload['hari_cair_kredit'] = 10;
+    $this->actingAs($context['user'])
+        ->put(route('penjualan_sales.update', $sale), $payload)
+        ->assertRedirect(route('penjualan_sales.show', $sale))
+        ->assertSessionHasNoErrors();
+
+    expect($sale->fresh()->tgl_cairkredit->toDateString())->toBe('2026-07-29');
+});
+
 it('restores route stock once when an open-route sale is cancelled', function () {
     $context = penjualanSalesContext();
     $this->actingAs($context['user'])->post(route('penjualan_sales.store'), validPenjualanSalesPayload($context));

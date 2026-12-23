@@ -633,3 +633,64 @@ it('uses an optional manual nota code for barang masuk and falls back to the gen
 
     expect(PembelianBarang::orderBy('id')->get()->last()->kd_nota_p)->toBe($generatedCode);
 });
+
+it('edits a manual-code purchase with the form’s empty item bonus row', function () {
+    $user = User::factory()->create();
+    $satuan = Satuan::create(['dus' => 1, 'pack' => 2, 'pcs' => 12]);
+    $supplier = Distributor::create([
+        'nama_distributor' => 'Supplier Manual Edit',
+        'no_telp' => '08123456789',
+    ]);
+    $product = Barang::create([
+        'nama_barang' => 'Barang Manual Edit',
+        'id_satuan' => $satuan->id,
+        'qtystok' => 0,
+        'stok_sub' => 0,
+        'stok_super_sub' => 0,
+        'harga_modal' => 100,
+        'grand_total' => 0,
+    ]);
+    $cash = JenisPembayaran::where('nama_jenis', 'Cash')->firstOrFail();
+    $items = [[
+        'barang_id' => $product->id,
+        'nama_barang' => $product->nama_barang,
+        'qty' => 2,
+        'jenis' => 'dus',
+        'harga_beli' => 100,
+    ]];
+
+    $this->actingAs($user)->post(route('pembelian_barang.store'), [
+        'kd_nota_p' => 'PB-PMD/1226-9001',
+        'kode_nota_manual' => 'SUPPLIER-INV-EDIT-1',
+        'distributor_id' => $supplier->id,
+        'items' => $items,
+        'jenis_pembayaran_id' => $cash->id,
+    ])->assertRedirect(route('pembelian_barang.rekap'));
+
+    $purchase = PembelianBarang::where('kd_nota_p', 'SUPPLIER-INV-EDIT-1')->firstOrFail();
+    $stockAfterCreate = $product->fresh()->qtystok;
+    $editItems = $items;
+    $editItems[0]['bonus'] = [[
+        'barang_id' => '',
+        'nama_barang' => '',
+        'qty' => 0,
+        'jenis' => '',
+    ]];
+
+    $this->actingAs($user)
+        ->from(route('pembelian_barang.edit', $purchase))
+        ->put(route('pembelian_barang.update', $purchase), [
+            'kd_nota_p' => 'SUPPLIER-INV-EDIT-1',
+            'distributor_id' => $supplier->id,
+            'items' => $editItems,
+            'jenis_pembayaran_id' => $cash->id,
+            'keterangan' => 'Catatan manual diperbarui',
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('pembelian_barang.show', $purchase));
+
+    expect($purchase->fresh()->kd_nota_p)->toBe('SUPPLIER-INV-EDIT-1')
+        ->and(TblBelibarang::where('kd_nota_p', 'SUPPLIER-INV-EDIT-1')->firstOrFail()->keterangan)
+        ->toBe('Catatan manual diperbarui')
+        ->and($product->fresh()->qtystok)->toBe($stockAfterCreate);
+});

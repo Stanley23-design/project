@@ -177,6 +177,51 @@ it('ignores empty default bonus rows on an office sale', function () {
         ->and($context['bonusProduct']->fresh()->stok_super_sub)->toBe(6);
 });
 
+it('edits a credit office sale with empty default bonus rows without changing stock or balance', function () {
+    $context = officeUnitStockContext();
+    $credit = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail();
+    $item = [
+        'barang_id' => $context['mainProduct']->id,
+        'nama_barang' => $context['mainProduct']->nama_barang,
+        'qty' => 2,
+        'jenis' => 'pack',
+        'harga_jual' => 150,
+    ];
+
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), [
+        'kd_nota_beli' => 'PKN-EMPTY-BONUS-EDIT',
+        'tanggal_penjualan' => '2026-07-28 10:00:00',
+        'outlet_id' => $context['outlet']->id,
+        'jenis_pembayaran_id' => $credit->id,
+        'hari_cair_kredit' => 7,
+        'items' => [$item],
+    ])->assertSessionHasNoErrors();
+
+    $sale = PenjualanKantor::firstOrFail();
+    $emptyBonus = ['barang_id' => null, 'nama_barang' => null, 'qty' => 0, 'jenis' => null];
+
+    $this->actingAs($context['user'])->put(route('penjualan_kantor.update', $sale), [
+        'kd_nota_beli' => $sale->kd_nota_beli,
+        'tanggal_penjualan' => '2026-07-28 10:00:00',
+        'outlet_id' => $context['outlet']->id,
+        'jenis_pembayaran_id' => $credit->id,
+        'hari_cair_kredit' => 7,
+        'keterangan' => 'Edited without bonus',
+        'items' => [$item + ['bonus' => [$emptyBonus]]],
+        'bonus' => [$emptyBonus],
+    ])->assertRedirect(route('penjualan_kantor.show', $sale))->assertSessionHasNoErrors();
+
+    $balance = FinancialBalance::where('source_type', FinancialBalance::SOURCE_OFFICE_SALE)
+        ->where('source_id', $sale->id)->firstOrFail();
+    expect($sale->fresh()->items[0]['bonus'])->toBeEmpty()
+        ->and(TblPenjualankantor::firstOrFail()->bonus)->toBeEmpty()
+        ->and(TblPenjualankantor::firstOrFail()->keterangan)->toBe('Edited without bonus')
+        ->and($context['mainProduct']->fresh()->stok_sub)->toBe(3)
+        ->and($context['bonusProduct']->fresh()->stok_super_sub)->toBe(6)
+        ->and($balance->original_amount)->toBe(300)
+        ->and($balance->remaining_amount)->toBe(300);
+});
+
 it('stores an item-level office-sale bonus separately from whole-note bonuses', function () {
     $context = officeUnitStockContext();
 

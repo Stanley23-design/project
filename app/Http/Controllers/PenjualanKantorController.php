@@ -591,6 +591,9 @@ class PenjualanKantorController extends Controller
             }
             foreach ($validated['items'] as $itemIndex => $item) {
                 foreach (($item['bonus'] ?? []) as $bonusIndex => $bonus) {
+                    if (empty($bonus['barang_id']) && (int) ($bonus['qty'] ?? 0) === 0) {
+                        continue;
+                    }
                     $this->ensureProductNameMatches(
                         $products->get((int) $bonus['barang_id']),
                         $bonus['nama_barang'],
@@ -921,7 +924,7 @@ class PenjualanKantorController extends Controller
         };
     }
 
-    private function ensureProductNameMatches(?Barang $barang, string $name, string $field): void
+    private function ensureProductNameMatches(?Barang $barang, ?string $name, string $field): void
     {
         if (!$barang || $barang->nama_barang !== $name) {
             throw ValidationException::withMessages([

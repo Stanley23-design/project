@@ -44,6 +44,9 @@ class GiroHoldClearingService
                 return $existing;
             }
 
+            $originalBalance = $hold->origin_type === 'original'
+                ? FinancialBalance::query()->lockForUpdate()->findOrFail($hold->financial_balance_id)
+                : null;
             $lockedHold = GiroHold::query()->lockForUpdate()->findOrFail($hold->id);
             if ($amount <= 0) {
                 throw ValidationException::withMessages([
@@ -60,7 +63,7 @@ class GiroHoldClearingService
 
             $user = auth()->user();
 
-            return GiroHoldPayment::create([
+            $payment = GiroHoldPayment::create([
                 'giro_hold_id' => $lockedHold->id,
                 'submission_token' => $submissionToken,
                 'user_id' => $user?->id,
@@ -69,6 +72,12 @@ class GiroHoldClearingService
                 'amount' => $amount,
                 'keterangan' => $note,
             ]);
+
+            if ($originalBalance) {
+                app(FinancialBalanceService::class)->apply($originalBalance, $amount, 'payment');
+            }
+
+            return $payment;
         }, 3);
     }
 

@@ -106,6 +106,28 @@ it('records partial and full clearing payments and returns the same payment for 
         ->and($service->remainingAmount($hold))->toBe(0);
 });
 
+it('applies direct Giro clearings to the linked invoice balance exactly once', function () {
+    $balance = manualGiroHoldBalance(['original_amount' => 25200, 'remaining_amount' => 25200]);
+    $hold = manualGiroHold($balance, 25200);
+    $service = app(GiroHoldClearingService::class);
+    $paidAt = CarbonImmutable::parse('2026-09-18 10:30:00', 'Asia/Makassar');
+
+    $service->recordPayment($hold, $paidAt, 5200, 'direct-giro-partial', null);
+    expect($balance->fresh()->paid_amount)->toBe(5200)
+        ->and($balance->fresh()->remaining_amount)->toBe(20000)
+        ->and($balance->fresh()->status)->toBe(FinancialBalance::STATUS_PARTIAL);
+
+    $service->recordPayment($hold, $paidAt, 5200, 'direct-giro-partial', null);
+    expect($balance->fresh()->paid_amount)->toBe(5200)
+        ->and(GiroHoldPayment::count())->toBe(1);
+
+    $service->recordPayment($hold, $paidAt, 20000, 'direct-giro-final', null);
+    expect($balance->fresh()->paid_amount)->toBe(25200)
+        ->and($balance->fresh()->remaining_amount)->toBe(0)
+        ->and($balance->fresh()->status)->toBe(FinancialBalance::STATUS_PAID)
+        ->and($service->remainingAmount($hold))->toBe(0);
+});
+
 it('rejects a clearing payment greater than the hold remainder', function () {
     $hold = manualGiroHold(manualGiroHoldBalance(), 10000);
     $service = app(GiroHoldClearingService::class);
@@ -121,6 +143,28 @@ it('rejects a clearing payment greater than the hold remainder', function () {
 
     expect($service->remainingAmount($hold))->toBe(4000)
         ->and(GiroHoldPayment::count())->toBe(1);
+});
+
+it('does not record a direct Giro clearing when the invoice balance cannot accept it', function () {
+    $balance = manualGiroHoldBalance([
+        'deduction_amount' => 2000,
+        'remaining_amount' => 8000,
+        'original_amount' => 10000,
+        'status' => FinancialBalance::STATUS_PARTIAL,
+    ]);
+    $hold = manualGiroHold($balance, 10000);
+
+    expect(fn () => app(GiroHoldClearingService::class)->recordPayment(
+        $hold,
+        CarbonImmutable::parse('2026-09-18 10:00:00'),
+        9000,
+        'direct-giro-overpay',
+        null
+    ))->toThrow(ValidationException::class);
+
+    expect(GiroHoldPayment::count())->toBe(0)
+        ->and($balance->fresh()->remaining_amount)->toBe(8000)
+        ->and(app(GiroHoldClearingService::class)->remainingAmount($hold))->toBe(10000);
 });
 
 it('rejects zero clearing amounts', function () {
@@ -139,7 +183,9 @@ it('lazily creates exactly one legacy original hold when its first payment is po
     $balance = manualGiroHoldBalance([
         'source_id' => 887767,
         'source_code' => 'LEGACY-MANUAL-GIRO-002',
+        'paid_amount' => 50000,
         'remaining_amount' => 50000,
+        'status' => FinancialBalance::STATUS_PARTIAL,
     ]);
     $service = app(GiroHoldClearingService::class);
 
@@ -165,7 +211,9 @@ it('lazily creates exactly one legacy original hold when its first payment is po
         ->and($hold->amount)->toBe(50000)
         ->and($hold->no_giro)->toBeNull()
         ->and(GiroHoldPayment::count())->toBe(1)
-        ->and($service->remainingAmount($hold))->toBe(35000);
+        ->and($service->remainingAmount($hold))->toBe(35000)
+        ->and($balance->fresh()->paid_amount)->toBe(65000)
+        ->and($balance->fresh()->remaining_amount)->toBe(35000);
 });
 
 it('records payable clearing with the utang account direction', function () {
@@ -186,7 +234,39 @@ it('records payable clearing with the utang account direction', function () {
     );
 
     expect($payment->giroHold->account_type)->toBe(FinancialBalance::TYPE_PAYABLE)
-        ->and($payment->amount)->toBe(5000);
+        ->and($payment->amount)->toBe(5000)
+        ->and($balance->fresh()->paid_amount)->toBe(5000)
+        ->and($balance->fresh()->remaining_amount)->toBe(95000);
+});
+
+it('does not apply a credit-to-Giro clearing to an invoice already settled by its pelunasan', function () {
+    $balance = manualGiroHoldBalance([
+        'payment_type' => 'Kredit',
+        'paid_amount' => 80000,
+        'remaining_amount' => 20000,
+        'status' => FinancialBalance::STATUS_PARTIAL,
+    ]);
+    $hold = GiroHold::create([
+        'financial_balance_id' => $balance->id,
+        'origin_type' => 'pelunasan',
+        'origin_id' => 887766,
+        'account_type' => $balance->account_type,
+        'amount' => 80000,
+        'issued_at' => '2026-09-01 09:00:00',
+        'clearing_date' => '2026-09-15',
+    ]);
+
+    app(GiroHoldClearingService::class)->recordPayment(
+        $hold,
+        CarbonImmutable::parse('2026-09-18 10:00:00', 'Asia/Makassar'),
+        80000,
+        'credit-giro-clearing',
+        null
+    );
+
+    expect($balance->fresh()->paid_amount)->toBe(80000)
+        ->and($balance->fresh()->remaining_amount)->toBe(20000)
+        ->and(app(GiroHoldClearingService::class)->remainingAmount($hold))->toBe(0);
 });
 
 it('shows Bayar for an outstanding hold and opens a Giro-only manual payment form', function () {
@@ -543,4 +623,32 @@ it('books only manually recorded Giro clearing to bank on its date and never aut
         ->and($closing['calculation_details']['detail_rows']['bank_giro_cair'])->toHaveCount(2)
         ->and($legacyBalance->fresh()->remaining_amount)->toBe(40000)
         ->and(GiroHoldPayment::count())->toBe(2);
+});
+
+it('books evening Giro clearings on their Makassar closing date without changing their stored times', function () {
+    $balance = manualGiroClosingBalance([
+        'source_code' => 'CLOSING-EVENING-GIRO',
+        'original_amount' => 75000,
+        'remaining_amount' => 75000,
+        'due_date' => '2026-12-20',
+    ]);
+    $hold = manualGiroHold($balance, 75000);
+    $service = app(GiroHoldClearingService::class);
+
+    $first = $service->recordPayment($hold, CarbonImmutable::parse('2026-12-20 19:02:00', 'Asia/Makassar'), 25000, 'closing-evening-1', null);
+    $second = $service->recordPayment($hold, CarbonImmutable::parse('2026-12-20 19:35:00', 'Asia/Makassar'), 50000, 'closing-evening-2', null);
+
+    expect($first->fresh()->getRawOriginal('tanggal_pelunasan'))->toBe('2026-12-20 19:02:00')
+        ->and($second->fresh()->getRawOriginal('tanggal_pelunasan'))->toBe('2026-12-20 19:35:00');
+
+    $calculator = app(DailyClosingCalculator::class);
+    $closing = $calculator->calculate('2026-12-20');
+    $nextDay = $calculator->calculate('2026-12-21');
+
+    expect($closing['giro_receivable_cair'])->toBe(75000)
+        ->and($closing['fresh_money_bank'])->toBe(75000)
+        ->and($closing['calculation_details']['detail_rows']['bank_giro_cair'])->toHaveCount(2)
+        ->and($closing['calculation_details']['detail_rows']['bank_giro_cair'][0]['date'])->toBe('20/12/2026 19:02')
+        ->and($closing['calculation_details']['detail_rows']['bank_giro_cair'][1]['date'])->toBe('20/12/2026 19:35')
+        ->and($nextDay['giro_receivable_cair'])->toBe(0);
 });

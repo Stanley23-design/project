@@ -107,8 +107,13 @@ class DailyClosingCalculator
             ->where('status', KekuranganBarangProcess::STATUS_ACTIVE)
             ->get();
 
+        // Giro clearing dates are stored as Makassar-local DATETIME values, unlike UTC timestamps.
+        $giroLocalDay = CarbonImmutable::parse($closingDate, config('closing.timezone', 'Asia/Makassar'));
         $giroPayments = GiroHoldPayment::with('giroHold.financialBalance')
-            ->whereBetween('tanggal_pelunasan', [$periodStart, $periodEnd])
+            ->whereBetween('tanggal_pelunasan', [
+                $giroLocalDay->startOfDay()->format('Y-m-d H:i:s'),
+                $giroLocalDay->endOfDay()->format('Y-m-d H:i:s'),
+            ])
             ->get();
         $giroReceivables = $giroPayments->filter(
             fn (GiroHoldPayment $payment) => $payment->giroHold?->account_type === FinancialBalance::TYPE_RECEIVABLE
@@ -171,13 +176,14 @@ class DailyClosingCalculator
         $giroPayableCairAmount = $this->sum($giroPayables, 'amount');
         $bankSalesAmount = $this->sum($bankOfficeSales, 'grand_total')
             + $this->sum($bankRouteSales, 'total_bayar');
-        $bankSettlementTransferAmount = $this->sum($bankTransferReceivables, 'total_bayar')
+        $transferReceivableAmount = $this->sum($bankTransferReceivables, 'total_bayar');
+        $bankSettlementTransferAmount = $transferReceivableAmount
             - $this->sum($bankTransferPayables, 'total_bayar');
         $bankClearedGiroAmount = $giroReceivableCairAmount - $giroPayableCairAmount;
         $bankFreshMoney = $bankSalesAmount + $bankSettlementTransferAmount + $bankClearedGiroAmount;
 
-        $salesCashAmount = $officeCashAmount + $routeCashAmount;
-        $freshMoneySalesAmount = $salesCashAmount - $bankSalesAmount;
+        $salesCashAmount = $officeCashAmount + $routeCashAmount + $transferReceivableAmount;
+        $freshMoneySalesAmount = $salesCashAmount - $bankSalesAmount - $transferReceivableAmount;
         $salesDeferredAmount = $officeDeferredAmount + $routeDeferredAmount;
         $salesBonusAmount = $officeSalesBonusAmount + $routeSalesBonusAmount;
         $totalInflow = $freshMoneySalesAmount
@@ -221,6 +227,7 @@ class DailyClosingCalculator
                 'giro_receivable_cair' => $giroReceivables->count(),
                 'giro_payable_cair' => $giroPayables->count(),
                 'bank_transfer_settlements' => $bankTransferPayments->count(),
+                'credit_transfer_settlements' => $bankTransferReceivables->count(),
                 'bank_giro_cair' => $giroPayments->count(),
                 'receivable_payments' => $receivablePayments->count(),
                 'payable_payments' => $payablePayments->count(),
@@ -251,6 +258,7 @@ class DailyClosingCalculator
                 'sales' => [
                     'office_cash_transfer' => $officeCashAmount,
                     'route_cash_transfer' => $routeCashAmount,
+                    'credit_transfer_settlements' => $transferReceivableAmount,
                     'cash_for_fresh_money' => $freshMoneySalesAmount,
                     'office_credit_giro' => $officeDeferredAmount,
                     'route_credit_giro' => $routeDeferredAmount,
@@ -291,7 +299,10 @@ class DailyClosingCalculator
                     'purchases_credit_giro' => $this->purchaseRows($deferredPurchases, 'total_bayar', 'created_at'),
                     'payable_payments' => $this->paymentRows($payablePayments),
                     'purchase_bonus_value' => $this->purchaseBonusRows($purchaseBonusSource),
-                    'sales_cash_transfer' => $this->salesRows($cashOfficeSales, $cashRouteSales, false),
+                    'sales_cash_transfer' => array_merge(
+                        $this->salesRows($cashOfficeSales, $cashRouteSales, false),
+                        $this->paymentRows($bankTransferReceivables)
+                    ),
                     'sales_credit_giro' => $this->salesRows($deferredOfficeSales, $deferredRouteSales, false),
                     'giro_receivable_cair' => $this->giroPaymentRows($giroReceivables, 'Giro Piutang Cair'),
                     'giro_payable_cair' => $this->giroPaymentRows($giroPayables, 'Giro Utang Cair'),
@@ -610,7 +621,7 @@ class DailyClosingCalculator
         return $payments
             ->map(fn (GiroHoldPayment $payment) => $this->detailRow(
                 $payment->giroHold?->financialBalance?->source_code ?: $payment->giroHold?->no_giro,
-                $payment->tanggal_pelunasan,
+                CarbonImmutable::parse($payment->getRawOriginal('tanggal_pelunasan'), config('closing.timezone', 'Asia/Makassar')),
                 $payment->giroHold?->financialBalance?->party_name ?: '-',
                 $type,
                 (int) $payment->amount,

@@ -42,7 +42,8 @@
         $isEdit ? $penjualanSales->tanggal_penjualan?->format('Y-m-d\TH:i') : now()->format('Y-m-d\TH:i')
     );
     $creditDays = $isEdit && $penjualanSales->tgl_cairkredit
-        ? max(0, (int) $penjualanSales->tanggal_penjualan->diffInDays($penjualanSales->tgl_cairkredit, false))
+        ? max(0, (int) $penjualanSales->tanggal_penjualan->copy()->startOfDay()
+            ->diffInDays($penjualanSales->tgl_cairkredit->copy()->startOfDay(), false))
         : 0;
     $giroDate = $isEdit && $penjualanSales->tgl_cairgiro
         ? $penjualanSales->tgl_cairgiro->format('Y-m-d')

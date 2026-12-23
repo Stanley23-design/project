@@ -461,7 +461,6 @@ class PembelianBarangController extends Controller
                 'required',
                 'string',
                 'max:255',
-                'regex:/^PB-PMD\/\d{4}-\d{4,}$/',
                 'unique:pembelian_barangs,kd_nota_p,'.$pembelianBarang->id,
             ],
             'distributor_id' => 'required|exists:distributors,id',
@@ -607,6 +606,9 @@ class PembelianBarangController extends Controller
             }
             foreach ($validated['items'] as $itemIndex => $item) {
                 foreach (($item['bonus'] ?? []) as $bonusIndex => $bonus) {
+                    if (empty($bonus['barang_id']) && (int) ($bonus['qty'] ?? 0) === 0) {
+                        continue;
+                    }
                     $this->ensureProductNameMatches(
                         $products->get((int) $bonus['barang_id']),
                         $bonus['nama_barang'],
