@@ -35,3 +35,34 @@ it('records cash receivable and payable payments in cash closing without changin
     $this->get(route('pelunasan.histori', ['metode' => 'cash']))->assertOk()
         ->assertSee('TEST-CASH-RECEIVABLE')->assertSee('TEST-CASH-PAYABLE');
 });
+
+it('shows cash and transfer payable payments together without deducting bank transfers from cash', function () {
+    $payable = FinancialBalance::create([
+        'account_type' => 'utang', 'source_type' => FinancialBalance::SOURCE_PURCHASE, 'source_id' => 900003,
+        'source_code' => 'TEST-MIXED-PAYABLE', 'party_name' => 'Mixed Supplier', 'transaction_date' => '2026-10-01 10:00:00',
+        'payment_type' => 'Kredit', 'original_amount' => 100000, 'paid_amount' => 0, 'deduction_amount' => 0,
+        'remaining_amount' => 100000, 'status' => FinancialBalance::STATUS_UNPAID,
+    ]);
+    $this->actingAs(User::factory()->create(['is_admin' => true]));
+    foreach ([['cash', 15000], ['transfer', 25000]] as [$method, $amount]) {
+        $this->post(route('pelunasan.store'), [
+            'jenis' => 'utang', 'financial_balance_id' => $payable->id, 'tanggal_pelunasan' => '2026-10-05 10:00:00',
+            'total_bayar' => $amount, 'metode_pembayaran' => $method,
+        ])->assertSessionHasNoErrors();
+    }
+    $closing = app(DailyClosingCalculator::class)->calculate('2026-10-05');
+    expect($closing['payable_payments'])->toBe(40000)
+        ->and($closing['transaction_counts']['payable_payments'])->toBe(2)
+        ->and($closing['calculation_details']['detail_rows']['payable_payments'])->toHaveCount(2)
+        ->and($closing['calculation_details']['payable_cash_for_fresh_money'])->toBe(15000)
+        ->and($closing['total_outflow'])->toBe(15000)
+        ->and($closing['fresh_money'])->toBe(-15000)
+        ->and($closing['fresh_money_bank'])->toBe(-25000)
+        ->and($closing['calculation_details']['bank']['pelunasan_transfer_utang'])->toBe(25000);
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-05 12:00:00'));
+    $this->get(route('daily_closing.index', ['date' => '2026-10-05']))->assertOk()
+        ->assertSee('Pembayaran Utang (Cash)')
+        ->assertSee('Rp 40.000,-')
+        ->assertSee('Rp 15.000,-')
+        ->assertSee('TEST-MIXED-PAYABLE');
+});

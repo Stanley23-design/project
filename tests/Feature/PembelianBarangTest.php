@@ -11,6 +11,58 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+it('loads imported purchase products and reconciles stock when the product is changed', function () {
+    $user = User::factory()->create();
+    $satuan = Satuan::create(['dus' => 1, 'pack' => 6, 'pcs' => 12]);
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Legacy', 'no_telp' => '08123456789']);
+    $a = Barang::create(['nama_barang' => 'Barang Legacy A', 'id_satuan' => $satuan->id, 'qtystok' => 10, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 100, 'grand_total' => 1000]);
+    $b = Barang::create(['nama_barang' => 'Barang Legacy B', 'id_satuan' => $satuan->id, 'qtystok' => 5, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 100, 'grand_total' => 500]);
+    $cash = JenisPembayaran::where('nama_jenis', 'Cash')->firstOrFail();
+    $payload = [
+        'kd_nota_p' => 'PB-PMD/0726-0098', 'distributor_id' => $supplier->id, 'jenis_pembayaran_id' => $cash->id,
+        'items' => [['barang_id' => $a->id, 'nama_barang' => $a->nama_barang, 'qty' => 2, 'jenis' => 'dus', 'harga_beli' => 100]],
+    ];
+    $this->actingAs($user)->post(route('pembelian_barang.store'), $payload)->assertSessionHasNoErrors();
+    $purchase = PembelianBarang::firstOrFail();
+    $legacy = $purchase->items[0];
+    $legacy['legacy_barang_id'] = $legacy['barang_id'];
+    unset($legacy['barang_id']);
+    $purchase->update(['items' => [$legacy]]);
+
+    $this->get(route('pembelian_barang.edit', $purchase))->assertOk()
+        ->assertSee('<option value="'.$a->id.'" selected>Barang Legacy A</option>', false);
+    $this->put(route('pembelian_barang.update', $purchase), $payload)->assertSessionHasNoErrors();
+    expect($a->fresh()->qtystok)->toBe(12);
+    $purchase->refresh()->update(['items' => [$legacy]]);
+    $payload['items'][0]['barang_id'] = $b->id;
+    $payload['items'][0]['nama_barang'] = $b->nama_barang;
+    $this->put(route('pembelian_barang.update', $purchase), $payload)->assertSessionHasNoErrors();
+    expect($a->fresh()->qtystok)->toBe(10)->and($b->fresh()->qtystok)->toBe(7);
+});
+
+it('blocks an imported purchase edit when the legacy product id does not match the saved name', function () {
+    $user = User::factory()->create();
+    $satuan = Satuan::create(['dus' => 1, 'pack' => 6, 'pcs' => 12]);
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Mismatch', 'no_telp' => '08123456789']);
+    $a = Barang::create(['nama_barang' => 'Barang Lama A', 'id_satuan' => $satuan->id, 'qtystok' => 10, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 100, 'grand_total' => 1000]);
+    $b = Barang::create(['nama_barang' => 'Barang Lain B', 'id_satuan' => $satuan->id, 'qtystok' => 5, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 100, 'grand_total' => 500]);
+    $cash = JenisPembayaran::where('nama_jenis', 'Cash')->firstOrFail();
+    $payload = [
+        'kd_nota_p' => 'PB-PMD/0726-0097', 'distributor_id' => $supplier->id, 'jenis_pembayaran_id' => $cash->id,
+        'items' => [['barang_id' => $a->id, 'nama_barang' => $a->nama_barang, 'qty' => 2, 'jenis' => 'dus', 'harga_beli' => 100]],
+    ];
+    $this->actingAs($user)->post(route('pembelian_barang.store'), $payload)->assertSessionHasNoErrors();
+    $purchase = PembelianBarang::firstOrFail();
+    $legacy = $purchase->items[0];
+    $legacy['legacy_barang_id'] = $b->id;
+    unset($legacy['barang_id']);
+    $purchase->update(['items' => [$legacy]]);
+
+    $this->put(route('pembelian_barang.update', $purchase), $payload)->assertSessionHasErrors('items');
+    expect($a->fresh()->qtystok)->toBe(12)->and($b->fresh()->qtystok)->toBe(5)
+        ->and($purchase->fresh()->items[0])->not->toHaveKey('barang_id');
+});
+
 it('saves barang masuk and applies regular and bonus stock atomically', function () {
     $user = User::factory()->create();
     $satuan = Satuan::create(['dus' => 1, 'pack' => 6, 'pcs' => 12]);

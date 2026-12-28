@@ -316,7 +316,7 @@
                     <div class="closing-calc-row fw-bold border-top pt-2 mt-2"><span>Total Uang Masuk</span><strong>{{ $formatMoney($summary['total_inflow']) }}</strong></div>
                     <hr>
                     <div class="closing-calc-row text-danger"><span>Beli Barang Cash / Transfer</span><strong>− {{ $formatMoney($summary['purchases_cash_transfer']) }}</strong></div>
-                    <div class="closing-calc-row text-danger"><span>Pembayaran Utang</span><strong>− {{ $formatMoney($summary['payable_payments']) }}</strong></div>
+                    <div class="closing-calc-row text-danger"><span>Pembayaran Utang (Cash)</span><strong>− {{ $formatMoney($details['payable_cash_for_fresh_money'] ?? $summary['payable_payments']) }}</strong></div>
                     <div class="closing-calc-row text-danger"><span>Biaya Operasional</span><strong>− {{ $formatMoney($summary['operational_expenses']) }}</strong></div>
                     <div class="closing-calc-row text-danger"><span>Biaya Pengeluaran</span><strong>− {{ $formatMoney($summary['other_expenses']) }}</strong></div>
                     <div class="closing-calc-row fw-bold border-top pt-2 mt-2"><span>Total Uang Keluar</span><strong>{{ $formatMoney($summary['total_outflow']) }}</strong></div>

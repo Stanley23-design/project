@@ -432,6 +432,7 @@ class PembelianBarangController extends Controller
                 ->withErrors(['pembelian' => 'Transaksi barang masuk yang dibatalkan tidak dapat diedit.']);
         }
 
+        $pembelianBarang->items = $this->resolveLegacyPurchaseItems($pembelianBarang->items ?? []);
         $distributors = Distributor::whereKey(old('distributor_id', $pembelianBarang->distributor_id))->get(['id', 'nama_distributor']);
         $existingProductIds = array_keys($this->purchaseStockTotals(
             $pembelianBarang->items ?? [],
@@ -554,7 +555,14 @@ class PembelianBarangController extends Controller
                 ]);
             }
 
-            $oldItems = $purchase->items ?? [];
+            $oldItems = $this->resolveLegacyPurchaseItems($purchase->items ?? []);
+            foreach ($oldItems as $oldItem) {
+                if (empty($oldItem['barang_id'])) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Barang lama tidak cocok dengan Data Barang; transaksi tidak dapat diedit dengan aman.',
+                    ]);
+                }
+            }
             $oldBonus = $purchase->bonus ?? $ledger->bonus ?? [];
             $oldItemBonuses = collect($oldItems)
                 ->flatMap(fn ($item) => $item['bonus'] ?? [])
@@ -1021,6 +1029,26 @@ class PembelianBarangController extends Controller
                 'items' => 'Satuan barang tidak valid.',
             ]),
         };
+    }
+
+    private function resolveLegacyPurchaseItems(array $items): array
+    {
+        $legacyIds = collect($items)->filter(fn ($item) => empty($item['barang_id']) && !empty($item['legacy_barang_id']))
+            ->pluck('legacy_barang_id')->unique()->values();
+        $products = Barang::whereIn('id', $legacyIds)->get(['id', 'nama_barang'])->keyBy('id');
+
+        foreach ($items as &$item) {
+            if (!empty($item['barang_id']) || empty($item['legacy_barang_id'])) {
+                continue;
+            }
+            $product = $products->get((int) $item['legacy_barang_id']);
+            if ($product && $product->nama_barang === ($item['nama_barang'] ?? null)) {
+                $item['barang_id'] = $product->id;
+            }
+        }
+        unset($item);
+
+        return $items;
     }
 
     private function purchaseStockTotals(array $items, array $bonus): array

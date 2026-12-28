@@ -99,13 +99,14 @@ class DailyClosingCalculator
             $payment->account_type === FinancialBalance::TYPE_RECEIVABLE
             && ($payment->metode_pembayaran === null || strtolower(trim((string) $payment->metode_pembayaran)) === 'cash')
         );
-        $payablePayments = $payments->filter(fn (Pelunasan $payment) =>
+        $cashPayablePayments = $payments->filter(fn (Pelunasan $payment) =>
             $payment->account_type === FinancialBalance::TYPE_PAYABLE
             && ($payment->metode_pembayaran === null || strtolower(trim((string) $payment->metode_pembayaran)) === 'cash')
         );
         $bankTransferReceivables = $bankTransferPayments->where('account_type', FinancialBalance::TYPE_RECEIVABLE);
         $bankTransferPayables = $bankTransferPayments->where('account_type', FinancialBalance::TYPE_PAYABLE);
         $receivablePayments = $cashReceivablePayments->concat($bankTransferReceivables);
+        $payablePayments = $cashPayablePayments->concat($bankTransferPayables);
 
         $salesExpenses = KekuranganBarangProcess::with(['outlet', 'sales'])
             ->whereBetween('created_at', [$periodStart, $periodEnd])
@@ -196,7 +197,7 @@ class DailyClosingCalculator
             + $this->sum($cashReceivablePayments, 'total_bayar')
             + $salesExpenseAmount;
         $totalOutflow = $purchaseCashAmount
-            + $payableAmount
+            + $this->sum($cashPayablePayments, 'total_bayar')
             + $operationalAmount
             + $otherExpenseAmount;
 
@@ -279,6 +280,7 @@ class DailyClosingCalculator
                     'total' => $bankFreshMoney,
                 ],
                 'receivable_cash_for_fresh_money' => $this->sum($cashReceivablePayments, 'total_bayar'),
+                'payable_cash_for_fresh_money' => $this->sum($cashPayablePayments, 'total_bayar'),
                 'giro' => [
                     'receivable_cair' => $giroReceivableCairAmount,
                     'payable_cair' => $giroPayableCairAmount,
@@ -349,7 +351,7 @@ class DailyClosingCalculator
                     ],
                     'expense' => [
                         'purchases_cash_transfer',
-                        'payable_payments',
+                        'payable_cash_for_fresh_money',
                         'operational_expenses',
                         'other_expenses',
                     ],

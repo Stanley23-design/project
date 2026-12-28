@@ -112,7 +112,7 @@ it('routes new transfer settlements and cleared giro to bank while preserving le
     $summary = app(DailyClosingCalculator::class)->calculate('2026-10-05');
 
     expect($summary['receivable_payments'])->toBe(35000)
-        ->and($summary['payable_payments'])->toBe(5000)
+        ->and($summary['payable_payments'])->toBe(10000)
         ->and($summary['sales_cash_transfer'])->toBe(0)
         ->and($summary['giro_receivable_cair'])->toBe(0)
         ->and($summary['giro_payable_cair'])->toBe(0)
