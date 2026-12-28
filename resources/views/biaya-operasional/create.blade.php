@@ -164,6 +164,39 @@
     @endif
 </div>
 
+<link href="{{ asset('vendor/select2/css/select2.min.css') }}" rel="stylesheet">
+<script src="{{ asset('vendor/jquery/jquery-3.7.1.min.js') }}"></script>
+<script src="{{ asset('vendor/select2/js/select2.min.js') }}"></script>
+<style>
+    #barang_keluar_id + .select2-container { width: 100% !important; }
+    #barang_keluar_id + .select2-container .select2-selection--single {
+        height: calc(1.5em + .75rem + 4px);
+        border: 2px solid #6c757d;
+        border-radius: .375rem;
+        display: flex;
+        align-items: center;
+    }
+    #barang_keluar_id + .select2-container .select2-selection__rendered {
+        color: #212529;
+        line-height: 1.5;
+        padding: .375rem 2.25rem .375rem .75rem;
+    }
+    #barang_keluar_id + .select2-container .select2-selection__arrow {
+        height: 100%;
+        right: .5rem;
+    }
+</style>
+<script>
+    if (window.jQuery && jQuery.fn.select2) {
+        jQuery('#barang_keluar_id').select2({
+            placeholder: '-- Pilih kode Barang Keluar --',
+            allowClear: true,
+            minimumResultsForSearch: 0,
+            width: '100%',
+        });
+    }
+</script>
+
 @if($canEdit)
 <script>
 let costIndex = {{ count($formItems) }};

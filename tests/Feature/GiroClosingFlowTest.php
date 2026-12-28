@@ -111,9 +111,9 @@ it('routes new transfer settlements and cleared giro to bank while preserving le
 
     $summary = app(DailyClosingCalculator::class)->calculate('2026-10-05');
 
-    expect($summary['receivable_payments'])->toBe(10000)
+    expect($summary['receivable_payments'])->toBe(35000)
         ->and($summary['payable_payments'])->toBe(5000)
-        ->and($summary['sales_cash_transfer'])->toBe(25000)
+        ->and($summary['sales_cash_transfer'])->toBe(0)
         ->and($summary['giro_receivable_cair'])->toBe(0)
         ->and($summary['giro_payable_cair'])->toBe(0)
         ->and($summary['fresh_money'])->toBe(5000)
@@ -122,32 +122,33 @@ it('routes new transfer settlements and cleared giro to bank while preserving le
         ->and($summary['calculation_details']['detail_rows']['bank_giro_cair'])->toBeEmpty();
 });
 
-it('shows incoming credit to transfer in sales without adding cash or duplicating the bank receipt', function () {
+it('shows incoming credit payments under receivables without adding transfers to cash or duplicating bank receipts', function () {
     $receivable = giroClosingBalance(FinancialBalance::TYPE_RECEIVABLE, 'Kredit', 'KREDIT-TRANSFER-90000', 90000);
     $payable = giroClosingBalance(FinancialBalance::TYPE_PAYABLE, 'Kredit', 'UTANG-TRANSFER-20000', 20000);
     $legacyCash = giroClosingBalance(FinancialBalance::TYPE_RECEIVABLE, 'Kredit', 'CASH-PIUTANG-5000', 5000);
     $giroBalance = giroClosingBalance(FinancialBalance::TYPE_RECEIVABLE, 'Kredit', 'GIRO-PIUTANG-10000', 10000);
+    $explicitCash = giroClosingBalance(FinancialBalance::TYPE_RECEIVABLE, 'Kredit', 'CASH-PIUTANG-3000', 3000);
 
     giroClosingPayment($receivable, 90000, 'PLN-TRANSFER-90000', 'transfer', '2026-10-05 15:30:00');
     giroClosingPayment($payable, 20000, 'PLN-TRANSFER-UTANG-20000', 'transfer');
     giroClosingPayment($giroBalance, 10000, 'PLN-GIRO-IGNORED', 'giro');
     giroClosingPayment($legacyCash, 5000, 'PLN-CASH-5000', null);
+    giroClosingPayment($explicitCash, 3000, 'PLN-CASH-3000', 'cash');
 
     $closing = app(DailyClosingCalculator::class)->calculate('2026-10-05');
     $nextDay = app(DailyClosingCalculator::class)->calculate('2026-10-06');
     $salesRows = $closing['calculation_details']['detail_rows']['sales_cash_transfer'];
+    $receivableRows = collect($closing['calculation_details']['detail_rows']['receivable_payments'])->keyBy('code');
 
-    expect($closing['sales_cash_transfer'])->toBe(90000)
-        ->and($closing['calculation_details']['sales']['credit_transfer_settlements'])->toBe(90000)
-        ->and($closing['transaction_counts']['credit_transfer_settlements'])->toBe(1)
-        ->and($salesRows)->toHaveCount(1)
-        ->and($salesRows[0]['code'])->toBe('KREDIT-TRANSFER-90000')
-        ->and($salesRows[0]['date'])->toBe('05/10/2026 23:30')
-        ->and($salesRows[0]['type'])->toContain('Pelunasan Transfer')
-        ->and($salesRows[0]['amount'])->toBe(90000)
-        ->and($closing['receivable_payments'])->toBe(5000)
-        ->and($closing['total_inflow'])->toBe(5000)
-        ->and($closing['fresh_money'])->toBe(5000)
+    expect($closing['sales_cash_transfer'])->toBe(0)
+        ->and($salesRows)->toBeEmpty()
+        ->and($receivableRows)->toHaveCount(3)
+        ->and($receivableRows['KREDIT-TRANSFER-90000']['date'])->toBe('05/10/2026 23:30')
+        ->and($receivableRows['KREDIT-TRANSFER-90000']['type'])->toContain('Pelunasan Transfer')
+        ->and($receivableRows['KREDIT-TRANSFER-90000']['amount'])->toBe(90000)
+        ->and($closing['receivable_payments'])->toBe(98000)
+        ->and($closing['total_inflow'])->toBe(8000)
+        ->and($closing['fresh_money'])->toBe(8000)
         ->and($closing['fresh_money_bank'])->toBe(70000)
         ->and($nextDay['sales_cash_transfer'])->toBe(0)
         ->and($nextDay['fresh_money_bank'])->toBe(0);
@@ -156,7 +157,7 @@ it('shows incoming credit to transfer in sales without adding cash or duplicatin
         ->get(route('daily_closing.index', ['date' => '2026-10-05']))
         ->assertOk()
         ->assertSee('KREDIT-TRANSFER-90000')
-        ->assertSee('Kredit → Transfer Rp 90.000,-')
+        ->assertDontSee('Kredit → Transfer Rp 90.000,-')
         ->assertSee('Transfer net Rp 70.000,-')
         ->assertDontSee('Pelunasan Transfer net');
 });

@@ -84,6 +84,7 @@ function officeReturnPayload(array $context, int $qty = 2): array
             'barang_id' => $context['barang']->id,
             'qty' => $qty,
             'jenis' => 'dus',
+            'harga_satuan' => 100000,
             'kondisi' => 'baik',
             'alasan' => 'Barang tidak sesuai pesanan',
         ]],
@@ -115,6 +116,41 @@ function returBarangOpenRoute(array $context): TblBarangkeluar
     ]);
 }
 
+it('rejects an empty sales-return price without creating return stock', function () {
+    $context = returBarangOfficeContext();
+    $route = returBarangOpenRoute($context);
+    $payload = [
+        'source_type' => ReturBarang::SOURCE_SALES, 'barang_keluar_id' => $route->id,
+        'outlet_id' => $context['outlet']->id, 'tanggal_retur' => '2026-07-21 13:00:00',
+        'items' => [['barang_id' => $context['barang']->id, 'qty' => 1, 'jenis' => 'dus',
+            'harga_satuan' => '', 'kondisi' => 'baik', 'alasan' => 'Retur outlet']],
+    ];
+    $this->actingAs($context['user'])->from(route('retur_barang.barang_keluar.create'))
+        ->post(route('retur_barang.store'), $payload)->assertSessionHasErrors('items.0.harga_satuan');
+    expect(ReturBarang::count())->toBe(0)->and(ReturStock::count())->toBe(0);
+});
+
+it('rejects an empty office-return price without creating return stock', function () {
+    $context = returBarangOfficeContext();
+    $payload = officeReturnPayload($context);
+    $payload['items'][0]['harga_satuan'] = '';
+    $this->actingAs($context['user'])->from(route('retur_barang.kantor.create'))
+        ->post(route('retur_barang.store'), $payload)->assertSessionHasErrors('items.0.harga_satuan');
+    expect(ReturBarang::count())->toBe(0)->and(ReturStock::count())->toBe(0);
+});
+
+it('rejects an empty distributor claim price without consuming return stock', function () {
+    $context = returBarangOfficeContext();
+    $this->actingAs($context['user'])->post(route('retur_barang.store'), officeReturnPayload($context))->assertSessionHasNoErrors();
+    $stock = ReturStock::firstOrFail();
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Test Kosong', 'no_telp' => '081234']);
+    $this->from(route('retur_barang.distributor.create'))->post(route('retur_barang.distributor.store'), [
+        'distributor_id' => $supplier->id, 'tanggal_proses' => '2026-07-21 12:00:00',
+        'items' => [['retur_stock_id' => $stock->id, 'qty' => 1, 'harga_satuan' => '']],
+    ])->assertSessionHasErrors('items');
+    expect($stock->fresh()->qty_sisa)->toBe(2)->and(ReturBarangProcess::count())->toBe(0);
+});
+
 it('requires an open barang keluar and a same-wilayah outlet for sales returns', function () {
     $context = returBarangOfficeContext();
     $route = returBarangOpenRoute($context);
@@ -131,6 +167,7 @@ it('requires an open barang keluar and a same-wilayah outlet for sales returns',
             'barang_id' => $context['barang']->id,
             'qty' => 3,
             'jenis' => 'dus',
+            'harga_satuan' => 100000,
             'kondisi' => 'baik',
             'alasan' => 'Retur outlet',
         ]],
@@ -422,6 +459,7 @@ it('receives a sales return linked to an active barang keluar route', function (
             'barang_id' => $context['barang']->id,
             'qty' => 3,
             'jenis' => 'dus',
+            'harga_satuan' => 100000,
             'kondisi' => 'baik',
             'alasan' => 'Retur outlet',
         ]],
@@ -472,6 +510,7 @@ it('provides a process-specific sales handoff for an active resale process', fun
             'barang_id' => $context['barang']->id,
             'qty' => 2,
             'jenis' => 'dus',
+            'harga_satuan' => 100000,
             'kondisi' => 'baik',
             'alasan' => 'Dijual kembali',
         ]],

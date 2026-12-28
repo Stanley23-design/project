@@ -50,6 +50,7 @@ Route::middleware(['auth', 'page.access'])->group(function () {
         Route::get('/', [BarangController::class, 'index'])->name('index');
         Route::get('/kartu-stok', [BarangStockHistoryController::class, 'index'])->name('stock_history');
         Route::get('/nonaktif', [BarangController::class, 'inactive'])->name('inactive');
+        Route::get('/retur-stock-options', [BarangController::class, 'returStockOptions'])->name('retur_stock_options');
         Route::patch('/{id}/aktivasi', [BarangController::class, 'updateActivation'])->middleware('admin.only')->name('aktivasi');
         Route::post('/store', [BarangController::class, 'store'])->name('store');
         Route::post('/send-to-retur-stock', [BarangController::class, 'sendToReturStock'])->name('send_to_retur_stock');
@@ -60,6 +61,8 @@ Route::middleware(['auth', 'page.access'])->group(function () {
 
     Route::prefix('wilayah')->name('wilayah.')->group(function () {
         Route::get('/', [WilayahController::class, 'index'])->name('index');
+        Route::get('/nonaktif', [WilayahController::class, 'inactive'])->name('inactive');
+        Route::patch('/{id}/aktivasi', [WilayahController::class, 'updateActivation'])->middleware('admin.only')->name('aktivasi');
         Route::post('/store', [WilayahController::class, 'store'])->name('store');
         Route::get('/{id}/edit', [WilayahController::class, 'edit'])->name('edit');
         Route::put('/{id}', [WilayahController::class, 'update'])->name('update');
@@ -279,6 +282,7 @@ Route::middleware(['auth', 'page.access'])->group(function () {
 
     Route::prefix('pelunasan')->name('pelunasan.')->group(function () {
         Route::get('/party-options', [PelunasanController::class, 'partyOptions'])->name('party_options');
+        Route::get('/status-party-options', [PelunasanController::class, 'statusPartyOptions'])->withoutMiddleware('page.access')->name('status_party_options');
         Route::get('/', [PelunasanController::class, 'index'])->name('index');
         Route::get('/histori', [PelunasanController::class, 'history'])->name('histori');
         Route::post('/', [PelunasanController::class, 'store'])->name('store');

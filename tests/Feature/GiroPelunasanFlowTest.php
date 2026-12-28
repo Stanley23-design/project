@@ -44,6 +44,21 @@ function giroPelunasanContext(string $paymentType = 'Kredit', int $remaining = 1
     return compact('user', 'outlet', 'distributor', 'balance');
 }
 
+it('offers Cash in the payment form for both receivables and payables', function () {
+    $context = giroPelunasanContext();
+    $this->actingAs($context['user']);
+    $this->get(route('pelunasan.index', [
+        'jenis' => 'piutang', 'party_id' => $context['outlet']->id, 'financial_balance_id' => $context['balance']->id,
+    ]))->assertOk()->assertSee('value="cash"', false);
+    $context['balance']->update([
+        'account_type' => 'utang', 'source_type' => FinancialBalance::SOURCE_PURCHASE,
+        'distributor_id' => $context['distributor']->id, 'outlet_id' => null,
+    ]);
+    $this->get(route('pelunasan.index', [
+        'jenis' => 'utang', 'party_id' => $context['distributor']->id, 'financial_balance_id' => $context['balance']->id,
+    ]))->assertOk()->assertSee('value="cash"', false);
+});
+
 it('shows only the selected party’s outstanding kredit notes in the selection flow', function () {
     $context = giroPelunasanContext(' Kredit ');
     $otherOutlet = Outlet::create([

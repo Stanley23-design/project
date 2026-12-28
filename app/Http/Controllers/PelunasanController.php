@@ -28,6 +28,17 @@ use Illuminate\Validation\ValidationException;
 
 class PelunasanController extends Controller
 {
+    public function statusPartyOptions(Request $request)
+    {
+        $type = $request->input('jenis');
+        abort_unless(in_array($type, [FinancialBalance::TYPE_RECEIVABLE, FinancialBalance::TYPE_PAYABLE], true), 422);
+        abort_unless($request->user()->canAccessPage($type === FinancialBalance::TYPE_RECEIVABLE ? 'pelunasan_piutang' : 'pelunasan_utang'), 403);
+
+        return $type === FinancialBalance::TYPE_RECEIVABLE
+            ? \App\Queries\SelectOptions::respond($request, Outlet::query(), 'nama_outlet', ['id', 'nama_outlet'])
+            : \App\Queries\SelectOptions::respond($request, Distributor::query(), 'nama_distributor', ['id', 'nama_distributor']);
+    }
+
     public function partyOptions(Request $request)
     {
         abort_unless($request->user()->canAccessPage('pelunasan_input'), 403);
@@ -96,7 +107,7 @@ class PelunasanController extends Controller
         $filters = $request->validate([
             'search' => 'nullable|string|max:150',
             'jenis' => ['nullable', Rule::in([FinancialBalance::TYPE_RECEIVABLE, FinancialBalance::TYPE_PAYABLE])],
-            'metode' => ['nullable', Rule::in(['potong_nota', 'pelunasan', 'transfer', 'giro', 'lainnya'])],
+            'metode' => ['nullable', Rule::in(['potong_nota', 'pelunasan', 'cash', 'transfer', 'giro', 'lainnya'])],
             'from_date' => 'nullable|date',
             'to_date' => 'nullable|date|after_or_equal:from_date',
             'per_page' => ['nullable', Rule::in([5, 10, 25, 50])],
@@ -125,6 +136,10 @@ class PelunasanController extends Controller
                 match ($method) {
                     'potong_nota' => $query->where('metode', Pelunasan::METHOD_POTONG_NOTA),
                     'pelunasan' => $query->where('metode', Pelunasan::METHOD_PAYMENT)->whereNull('metode_pembayaran'),
+                    'cash' => $query->where(function ($query) {
+                        $query->where('metode_pembayaran', 'cash')
+                            ->orWhere(fn ($legacyQuery) => $legacyQuery->whereNull('metode_pembayaran')->where('metode', 'cash'));
+                    }),
                     'transfer' => $query->where(function ($query) {
                         $query->where('metode_pembayaran', 'transfer')
                             ->orWhere(fn ($legacyQuery) => $legacyQuery
@@ -136,7 +151,7 @@ class PelunasanController extends Controller
                                 ->whereNull('metode_pembayaran')->where('metode', 'giro'));
                     }),
                     'lainnya' => $query->whereNull('metode_pembayaran')
-                        ->whereNotIn('metode', [Pelunasan::METHOD_POTONG_NOTA, Pelunasan::METHOD_PAYMENT, 'transfer', 'giro']),
+                        ->whereNotIn('metode', [Pelunasan::METHOD_POTONG_NOTA, Pelunasan::METHOD_PAYMENT, 'cash', 'transfer', 'giro']),
                 };
             })
             ->when($filters['from_date'] ?? null, fn ($query, $date) => \App\Queries\ReportDateRange::apply($query, 'tanggal_pelunasan', $date, null))
@@ -155,7 +170,7 @@ class PelunasanController extends Controller
             'jenis' => ['required', Rule::in([FinancialBalance::TYPE_RECEIVABLE, FinancialBalance::TYPE_PAYABLE])],
             'financial_balance_id' => 'required|integer|exists:financial_balances,id',
             'tanggal_pelunasan' => 'required|date',
-            'metode_pembayaran' => ['required', Rule::in(['transfer', 'giro'])],
+            'metode_pembayaran' => ['required', Rule::in(['cash', 'transfer', 'giro'])],
             'total_bayar' => 'nullable|integer|min:1',
             'pelunasan_penuh' => 'nullable|boolean',
             'no_giro' => 'nullable|string|max:100',
@@ -458,6 +473,9 @@ class PelunasanController extends Controller
             'to_date' => 'nullable|date|after_or_equal:from_date',
             'per_page' => 'nullable|integer|in:5,10,25,50',
         ];
+        if (!$giroOnly) {
+            $filterRules['party_id'] = 'nullable|integer|min:1|exists:'.($type === FinancialBalance::TYPE_RECEIVABLE ? 'outlets' : 'distributors').',id';
+        }
         if ($type === FinancialBalance::TYPE_RECEIVABLE) {
             $filterRules['wilayah_ids'] = 'nullable|array|max:'.($giroOnly ? '2' : '1');
             $filterRules['wilayah_ids.*'] = 'nullable|integer|distinct|exists:wilayahs,id';
@@ -510,6 +528,11 @@ class PelunasanController extends Controller
         $wilayahs = $type === FinancialBalance::TYPE_RECEIVABLE
             ? Wilayah::orderBy('nama_wilayah')->get()
             : collect();
+        $selectedParty = !$giroOnly && !empty($filters['party_id'])
+            ? ($type === FinancialBalance::TYPE_RECEIVABLE
+                ? Outlet::find($filters['party_id'], ['id', 'nama_outlet'])
+                : Distributor::find($filters['party_id'], ['id', 'nama_distributor']))
+            : null;
 
         return view('potong-nota.status-keuangan', compact(
             'records',
@@ -519,7 +542,8 @@ class PelunasanController extends Controller
             'totalOriginal',
             'totalRemaining',
             'isGiroPage',
-            'giroAsOfDate'
+            'giroAsOfDate',
+            'selectedParty'
         ));
     }
 

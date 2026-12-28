@@ -92,14 +92,20 @@ class DailyClosingCalculator
             ->where('status', Pelunasan::STATUS_POSTED)
             ->where('metode', '!=', Pelunasan::METHOD_POTONG_NOTA)
             ->get();
-        $legacyPayments = $payments->filter(fn (Pelunasan $payment) => $payment->metode_pembayaran === null);
         $bankTransferPayments = $payments->filter(fn (Pelunasan $payment) =>
             strtolower(trim((string) $payment->metode_pembayaran)) === 'transfer'
         );
-        $receivablePayments = $legacyPayments->where('account_type', FinancialBalance::TYPE_RECEIVABLE);
-        $payablePayments = $legacyPayments->where('account_type', FinancialBalance::TYPE_PAYABLE);
+        $cashReceivablePayments = $payments->filter(fn (Pelunasan $payment) =>
+            $payment->account_type === FinancialBalance::TYPE_RECEIVABLE
+            && ($payment->metode_pembayaran === null || strtolower(trim((string) $payment->metode_pembayaran)) === 'cash')
+        );
+        $payablePayments = $payments->filter(fn (Pelunasan $payment) =>
+            $payment->account_type === FinancialBalance::TYPE_PAYABLE
+            && ($payment->metode_pembayaran === null || strtolower(trim((string) $payment->metode_pembayaran)) === 'cash')
+        );
         $bankTransferReceivables = $bankTransferPayments->where('account_type', FinancialBalance::TYPE_RECEIVABLE);
         $bankTransferPayables = $bankTransferPayments->where('account_type', FinancialBalance::TYPE_PAYABLE);
+        $receivablePayments = $cashReceivablePayments->concat($bankTransferReceivables);
 
         $salesExpenses = KekuranganBarangProcess::with(['outlet', 'sales'])
             ->whereBetween('created_at', [$periodStart, $periodEnd])
@@ -182,12 +188,12 @@ class DailyClosingCalculator
         $bankClearedGiroAmount = $giroReceivableCairAmount - $giroPayableCairAmount;
         $bankFreshMoney = $bankSalesAmount + $bankSettlementTransferAmount + $bankClearedGiroAmount;
 
-        $salesCashAmount = $officeCashAmount + $routeCashAmount + $transferReceivableAmount;
-        $freshMoneySalesAmount = $salesCashAmount - $bankSalesAmount - $transferReceivableAmount;
+        $salesCashAmount = $officeCashAmount + $routeCashAmount;
+        $freshMoneySalesAmount = $salesCashAmount - $bankSalesAmount;
         $salesDeferredAmount = $officeDeferredAmount + $routeDeferredAmount;
         $salesBonusAmount = $officeSalesBonusAmount + $routeSalesBonusAmount;
         $totalInflow = $freshMoneySalesAmount
-            + $receivableAmount
+            + $this->sum($cashReceivablePayments, 'total_bayar')
             + $salesExpenseAmount;
         $totalOutflow = $purchaseCashAmount
             + $payableAmount
@@ -258,7 +264,7 @@ class DailyClosingCalculator
                 'sales' => [
                     'office_cash_transfer' => $officeCashAmount,
                     'route_cash_transfer' => $routeCashAmount,
-                    'credit_transfer_settlements' => $transferReceivableAmount,
+                    'credit_transfer_settlements' => 0,
                     'cash_for_fresh_money' => $freshMoneySalesAmount,
                     'office_credit_giro' => $officeDeferredAmount,
                     'route_credit_giro' => $routeDeferredAmount,
@@ -272,6 +278,7 @@ class DailyClosingCalculator
                     'giro_utang_cair' => $giroPayableCairAmount,
                     'total' => $bankFreshMoney,
                 ],
+                'receivable_cash_for_fresh_money' => $this->sum($cashReceivablePayments, 'total_bayar'),
                 'giro' => [
                     'receivable_cair' => $giroReceivableCairAmount,
                     'payable_cair' => $giroPayableCairAmount,
@@ -299,10 +306,7 @@ class DailyClosingCalculator
                     'purchases_credit_giro' => $this->purchaseRows($deferredPurchases, 'total_bayar', 'created_at'),
                     'payable_payments' => $this->paymentRows($payablePayments),
                     'purchase_bonus_value' => $this->purchaseBonusRows($purchaseBonusSource),
-                    'sales_cash_transfer' => array_merge(
-                        $this->salesRows($cashOfficeSales, $cashRouteSales, false),
-                        $this->paymentRows($bankTransferReceivables)
-                    ),
+                    'sales_cash_transfer' => $this->salesRows($cashOfficeSales, $cashRouteSales, false),
                     'sales_credit_giro' => $this->salesRows($deferredOfficeSales, $deferredRouteSales, false),
                     'giro_receivable_cair' => $this->giroPaymentRows($giroReceivables, 'Giro Piutang Cair'),
                     'giro_payable_cair' => $this->giroPaymentRows($giroPayables, 'Giro Utang Cair'),

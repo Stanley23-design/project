@@ -75,7 +75,7 @@ class PenjualanSalesController extends Controller
     {
         $kdNotaP = $this->generateKodeNota();
         $processId = old('retur_barang_process_id', $request->query('retur_barang_process_id'));
-        $routeId = old('barang_keluar_id', $request->query('barang_keluar_id'));
+        $routeId = old('barang_keluar_id', $request->query('barang_keluar_id', session('continue_sales_route_id')));
         $returnOnlyMode = filled($processId) || filled($request->query('barang_keluar_id'));
         $resaleProcess = null;
         if ($returnOnlyMode) {
@@ -110,7 +110,8 @@ class PenjualanSalesController extends Controller
             'jenisPembayarans',
             'incentiveSetting',
             'returnOnlyMode',
-            'resaleProcess'
+            'resaleProcess',
+            'routeId'
         ));
     }
 
@@ -675,7 +676,20 @@ class PenjualanSalesController extends Controller
 
         app(SalesIncentiveService::class)->syncSale($sale);
 
-        return redirect()->route('penjualan_sales.show', $sale)
+        $returnProcessId = $validated['retur_barang_process_id'] ?? null;
+        if ($returnProcessId && ReturBarangProcess::whereKey($returnProcessId)
+            ->where('status', ReturBarangProcess::STATUS_ACTIVE)
+            ->where('metode_finansial', 'menunggu_penjualan_sales')
+            ->whereHas('items', fn ($items) => $items->whereRaw('qty_terjual + qty_dikembalikan < qty'))
+            ->exists()) {
+            return redirect()->route('penjualan_sales.create', [
+                'barang_keluar_id' => $sale->barang_keluar_id,
+                'retur_barang_process_id' => $returnProcessId,
+            ])->with('success', 'Penjualan sales berhasil disimpan dan stok rute telah diperbarui.');
+        }
+
+        return redirect()->route('penjualan_sales.create')
+            ->with('continue_sales_route_id', $sale->barang_keluar_id)
             ->with('success', 'Penjualan sales berhasil disimpan dan stok rute telah diperbarui.');
     }
 
@@ -1334,6 +1348,8 @@ class PenjualanSalesController extends Controller
             'bonuses.barang',
             'cancelledBy',
             'returBarangs.items',
+            'financialBalance.pelunasans',
+            'financialBalance.giroHolds.payments',
         ]);
 
         return view('penjualan-sales.show', compact('penjualanSales'));

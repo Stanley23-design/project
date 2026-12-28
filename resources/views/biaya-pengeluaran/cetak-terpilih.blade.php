@@ -71,6 +71,7 @@
         }
     </style>
     @include('print-monochrome')
+    <x-batch-portrait-print />
 </head>
 <body>
     @php

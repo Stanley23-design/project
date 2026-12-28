@@ -220,7 +220,14 @@ it('opens sales in return-only mode for a selected resale process', function () 
     ]);
     $payload['barang_keluar_id'] = $context['route']->id;
     $payload['outlet_id'] = $otherOutlet->id;
-    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), $payload)->assertSessionHasNoErrors();
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), $payload)
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('penjualan_sales.create', [
+            'barang_keluar_id' => $context['route']->id, 'retur_barang_process_id' => $process->id,
+        ]));
+    $this->get(route('penjualan_sales.create', [
+        'barang_keluar_id' => $context['route']->id, 'retur_barang_process_id' => $process->id,
+    ]))->assertOk()->assertSee('Penjualan Barang Retur');
 
     expect(PenjualanSales::count())->toBe(1)
         ->and($processItem->fresh()->qty_terjual)->toBe(1)
@@ -280,7 +287,8 @@ it('stores a route sale, calculates the invoice, and consumes sale plus bonus st
         ->post(route('penjualan_sales.store'), validPenjualanSalesPayload($context));
 
     $sale = PenjualanSales::with(['items', 'bonuses'])->firstOrFail();
-    $response->assertRedirect(route('penjualan_sales.show', $sale));
+    $response->assertRedirect(route('penjualan_sales.create'))
+        ->assertSessionHas('continue_sales_route_id', $context['route']->id);
 
     expect($sale->subtotal)->toBe(2308)
         ->and($sale->nilai_ppn)->toBe(224)
@@ -311,6 +319,29 @@ it('stores a route sale, calculates the invoice, and consumes sale plus bonus st
         ->assertSee('nota-info-button', false)
         ->assertSee('Barang Penjualan Sales: 3', false)
         ->assertDontSee('<th>Status</th>', false);
+});
+
+it('returns to a fresh sales form with the previous open route selected after saving', function () {
+    $context = penjualanSalesContext();
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), validPenjualanSalesPayload($context))
+        ->assertRedirect(route('penjualan_sales.create'));
+    $response = $this->get(route('penjualan_sales.create'))->assertOk()
+        ->assertViewHas('routes', fn ($routes) => $routes->contains('id', $context['route']->id))
+        ->assertViewHas('outlets', fn ($outlets) => $outlets->isEmpty())
+        ->assertSee($context['route']->KD_NOTA_K)
+        ->assertSee('Penjualan sales berhasil disimpan');
+    expect($response->getContent())->toMatch('/<option\s+value="'.preg_quote((string) $context['route']->id, '/').'"[^>]*\bselected\b/s');
+    expect($context['line']->fresh()->SISA_QTY)->toBe(6);
+});
+
+it('returns to the form safely when the saved sale exhausts route stock', function () {
+    $context = penjualanSalesContext(4);
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), validPenjualanSalesPayload($context))
+        ->assertRedirect(route('penjualan_sales.create'))->assertSessionHasNoErrors();
+    $this->get(route('penjualan_sales.create'))->assertOk()
+        ->assertSee('Barang Keluar sebelumnya tidak lagi tersedia')
+        ->assertViewHas('routes', fn ($routes) => $routes->isEmpty());
+    expect($context['line']->fresh()->SISA_QTY)->toBe(0);
 });
 
 it('ignores empty default bonus rows on a route sale', function () {

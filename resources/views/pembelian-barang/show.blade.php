@@ -9,6 +9,13 @@
     $ppn = (float) ($pembayaran?->ppn ?? 0);
     $nilaiPpn = (int) ($pembayaran?->nilai_ppn ?? 0);
     $grandTotal = (int) ($pembayaran?->total_bayar ?? $pembelianBarang->grand_total);
+    $financialBalance = $pembelianBarang->relationLoaded('financialBalance') ? $pembelianBarang->getRelation('financialBalance') : null;
+    $paymentStatus = $pembayaran?->sts_batal ? 'Dibatalkan' : match ($financialBalance?->status ?? ($pembayaran?->sts_lunas ? 'lunas' : 'belum_lunas')) {
+        'lunas' => 'Lunas',
+        'sebagian' => 'Sebagian',
+        default => 'Belum Lunas',
+    };
+    $remainingAmount = (int) ($financialBalance?->remaining_amount ?? ($pembayaran?->sts_lunas ? 0 : $grandTotal));
 @endphp
 
 <div class="container py-5">
@@ -130,19 +137,25 @@
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-3"><small class="text-muted d-block">Jenis Pembayaran</small><strong>{{ $pembayaran?->jenisPembayaran->nama_jenis ?? '-' }}</strong></div>
-                <div class="col-md-3"><small class="text-muted d-block">Status</small><strong>{{ $pembayaran?->sts_batal ? 'Dibatalkan' : ($pembayaran?->sts_lunas ? 'Lunas' : 'Belum Lunas') }}</strong></div>
+                <div class="col-md-3"><small class="text-muted d-block">Status</small><strong>{{ $paymentStatus }}</strong></div>
                 @if($pembayaran?->tgl_cairkredit)<div class="col-md-3"><small class="text-muted d-block">Jatuh Tempo Kredit</small><strong>{{ $pembayaran->tgl_cairkredit->format('d/m/Y') }}</strong></div>@endif
                 @if($pembayaran?->tgl_cairgiro)<div class="col-md-3"><small class="text-muted d-block">Jatuh Tempo Giro</small><strong>{{ $pembayaran->tgl_cairgiro->format('d/m/Y') }}</strong></div>@endif
             </div>
             @if($pembayaran?->keterangan)<hr><p class="mb-0"><strong>Keterangan:</strong> {{ $pembayaran->keterangan }}</p>@endif
             <hr>
-            <div class="row justify-content-end">
+            <div class="row justify-content-between">
+                <div class="col-md-6"><x-invoice-payment-history :balance="$financialBalance" /></div>
                 <div class="col-md-5">
                     <div class="d-flex justify-content-between"><span>Subtotal</span><strong>Rp {{ number_format($subtotal, 0, ',', '.') }},-</strong></div>
                     <div class="d-flex justify-content-between"><span>Potongan</span><strong>Rp {{ number_format($diskonPotongan, 0, ',', '.') }},-</strong></div>
                     <div class="d-flex justify-content-between"><span>PPN ({{ rtrim(rtrim(number_format($ppn, 2, '.', ''), '0'), '.') }}%)</span><strong>Rp {{ number_format($nilaiPpn, 0, ',', '.') }},-</strong></div>
                     <hr class="my-2">
                     <div class="d-flex justify-content-between fs-5 text-primary"><span class="fw-semibold">Grand Total</span><strong>Rp {{ number_format($grandTotal, 0, ',', '.') }},-</strong></div>
+                    @if($financialBalance)
+                        <div class="d-flex justify-content-between"><span>Sudah Dibayar</span><strong>- Rp {{ number_format($financialBalance->paid_amount, 0, ',', '.') }},-</strong></div>
+                        @if($financialBalance->deduction_amount > 0)<div class="d-flex justify-content-between text-danger"><span>Potong Nota</span><strong>- Rp {{ number_format($financialBalance->deduction_amount, 0, ',', '.') }},-</strong></div>@endif
+                    @endif
+                    <div class="d-flex justify-content-between fw-bold"><span>Sisa Tagihan</span><strong>Rp {{ number_format($remainingAmount, 0, ',', '.') }},-</strong></div>
                 </div>
             </div>
         </div>

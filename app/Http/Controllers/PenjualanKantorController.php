@@ -388,6 +388,8 @@ class PenjualanKantorController extends Controller
             'outlet.wilayah',
             'tblPenjualankantor.jenisPembayaran',
             'returBarangs.items',
+            'financialBalance.pelunasans',
+            'financialBalance.giroHolds.payments',
         ]);
 
         return view('penjualan-kantor.show', compact('penjualanKantor'));
@@ -410,7 +412,8 @@ class PenjualanKantorController extends Controller
         $outlets = Outlet::with(['statusOutlet', 'wilayah'])
             ->where(fn ($query) => $query->active()->orWhere('outlets.id', $penjualanKantor->outlet_id))
             ->whereKey(old('outlet_id', $penjualanKantor->outlet_id))->get();
-        $stockAdjustments = $this->saleStockTotals($penjualanKantor->items ?? [], $ledger->bonus ?? []);
+        $penjualanKantor->items = $this->resolveLegacyOfficeItems($penjualanKantor->items ?? []);
+        $stockAdjustments = $this->saleStockTotals($penjualanKantor->items, $ledger->bonus ?? []);
         $barangs = Barang::where(fn ($products) => $products->active()->orWhereIn('id', array_keys($stockAdjustments)))
             ->orderBy('nama_barang')->get([
             'id',
@@ -543,7 +546,14 @@ class PenjualanKantorController extends Controller
                 ->filter(fn ($row) => !empty($row['barang_id']) || (int) ($row['qty'] ?? 0) > 0)
                 ->values()
                 ->all();
-            $oldItems = $sale->items ?? [];
+            $oldItems = $this->resolveLegacyOfficeItems($sale->items ?? []);
+            foreach ($oldItems as $oldItem) {
+                if (empty($oldItem['barang_id'])) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Barang lama tidak cocok dengan Data Barang; transaksi tidak dapat diedit dengan aman.',
+                    ]);
+                }
+            }
             $oldBonus = $ledger->bonus ?? [];
             $oldItemBonuses = collect($oldItems)
                 ->flatMap(fn ($item) => $item['bonus'] ?? [])
@@ -874,6 +884,26 @@ class PenjualanKantorController extends Controller
         }
 
         return $preparedBonus;
+    }
+
+    private function resolveLegacyOfficeItems(array $items): array
+    {
+        $legacyIds = collect($items)->filter(fn ($item) => empty($item['barang_id']) && !empty($item['legacy_barang_id']))
+            ->pluck('legacy_barang_id')->unique()->values();
+        $products = Barang::whereIn('id', $legacyIds)->get(['id', 'nama_barang'])->keyBy('id');
+
+        foreach ($items as &$item) {
+            if (!empty($item['barang_id']) || empty($item['legacy_barang_id'])) {
+                continue;
+            }
+            $product = $products->get((int) $item['legacy_barang_id']);
+            if ($product && $product->nama_barang === ($item['nama_barang'] ?? null)) {
+                $item['barang_id'] = $product->id;
+            }
+        }
+        unset($item);
+
+        return $items;
     }
 
     private function saleStockTotals(array $items, array $bonus): array

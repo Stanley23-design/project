@@ -123,6 +123,7 @@
                                 <input type="checkbox" id="select-all" class="form-check-input" aria-label="Pilih semua nota pada halaman ini">
                             </th>
                             <th>No Transaksi</th>
+                            <th>Tanggal</th>
                             <th>Distributor</th>
                             <th>Jumlah Item</th>
                             <th>Grand Total</th>
@@ -174,6 +175,7 @@
                                         >i</button>
                                     </span>
                                 </td>
+                                <td class="text-nowrap">{{ $record->created_at?->format('d/m/Y H:i') ?? '-' }}</td>
                                 <td class="text-start">{{ $record->distributor->nama_distributor ?? '-' }}</td>
                                 <td>{{ count($record->items ?? []) }} item</td>
                                 <td class="fw-semibold">Rp {{ number_format((int) $record->grand_total, 0, ',', '.') }},-</td>
@@ -183,7 +185,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="7" class="text-center text-muted py-5">Belum ada data transaksi pembelian barang.</td></tr>
+                            <tr><td colspan="8" class="text-center text-muted py-5">Belum ada data transaksi pembelian barang.</td></tr>
                         @endforelse
                         </tbody>
                     </table>

@@ -141,7 +141,7 @@
                                         @endif
                                     </td>
                                     <td><span class="badge bg-dark item-used-display">{{ $usedQty }}</span></td>
-                                    <td><span class="badge bg-secondary item-stock-display">0</span></td>
+                                    <td><span class="item-stock-display">0</span></td>
                                     <td>
                                         @if($isExisting)
                                             <span class="text-muted">-</span>
@@ -294,7 +294,7 @@
                 </select>
             </td>
             <td><span class="badge bg-dark item-used-display">0</span></td>
-            <td><span class="badge bg-secondary item-stock-display">0</span></td>
+            <td><span class="item-stock-display">0</span></td>
             <td><button type="button" class="btn btn-sm btn-outline-danger btn-remove-row">Hapus</button></td>`;
         itemsBody.appendChild(row);
         itemIndex++;

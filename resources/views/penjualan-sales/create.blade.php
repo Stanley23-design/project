@@ -34,7 +34,7 @@
             'disc_2' => $item->disc_2,
         ])->values()->all()
         : [];
-    $selectedRouteId = old('barang_keluar_id', $returnOnlyMode ? $resaleProcess->returBarang->barang_keluar_id : ($isEdit ? $penjualanSales->barang_keluar_id : null));
+    $selectedRouteId = old('barang_keluar_id', $returnOnlyMode ? $resaleProcess->returBarang->barang_keluar_id : ($isEdit ? $penjualanSales->barang_keluar_id : ($routeId ?? null)));
     $selectedOutletId = old('outlet_id', $returnOnlyMode ? $resaleProcess->returBarang->outlet_id : ($isEdit ? $penjualanSales->outlet_id : null));
     $selectedPaymentId = old('jenis_pembayaran_id', $isEdit ? $penjualanSales->jenis_pembayaran_id : null);
     $transactionDate = old(
@@ -57,6 +57,13 @@
         </div>
         <a href="{{ route('penjualan_sales.rekap') }}" class="btn btn-outline-primary">Rekap Penjualan</a>
     </div>
+
+    @if(session('success'))
+        <div class="alert alert-success shadow-sm" role="status">{{ session('success') }}</div>
+    @endif
+    @if(!$isEdit && !$returnOnlyMode && session('continue_sales_route_id') && $routes->isEmpty())
+        <div class="alert alert-warning" role="status">Barang Keluar sebelumnya tidak lagi tersedia. Pilih Barang Keluar lain yang masih aktif dan memiliki stok.</div>
+    @endif
 
     @if($errors->any())
         <div class="alert alert-danger shadow-sm">

@@ -29,6 +29,7 @@
                             <option value="">Semua</option>
                             <option value="potong_nota" @selected(($filters['metode'] ?? '') === 'potong_nota')>Potong Nota</option>
                             <option value="pelunasan" @selected(($filters['metode'] ?? '') === 'pelunasan')>Pelunasan</option>
+                            <option value="cash" @selected(($filters['metode'] ?? '') === 'cash')>Cash</option>
                             <option value="transfer" @selected(($filters['metode'] ?? '') === 'transfer')>Transfer</option>
                             <option value="lainnya" @selected(($filters['metode'] ?? '') === 'lainnya')>Metode Lain</option>
                         </select>

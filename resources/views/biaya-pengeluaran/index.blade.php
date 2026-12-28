@@ -1,5 +1,42 @@
 <x-app-layout>
 
+<style>
+    .expense-info-button {
+        width: 1.4rem;
+        height: 1.4rem;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        font-size: .8rem;
+        font-weight: 700;
+        line-height: 1;
+        flex-shrink: 0;
+    }
+
+    .expense-components-tooltip .tooltip-inner {
+        max-width: 420px;
+        max-height: 18rem;
+        overflow-y: auto;
+        text-align: left;
+        white-space: pre-line;
+    }
+
+    .expense-recap-table {
+        table-layout: fixed;
+        min-width: 840px;
+    }
+
+    @media screen {
+        table.table.expense-recap-table > :not(caption) > * > * {
+            font-size: 1rem !important;
+            padding: .6rem .65rem;
+            overflow-wrap: anywhere;
+        }
+    }
+</style>
+
 <div class="container py-5">
     <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
         <div>
@@ -90,28 +127,41 @@
                     <input type="hidden" name="status_pengeluaran" value="{{ $filters['status_pengeluaran'] }}">
                 @endif
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
+                    <table class="table table-hover align-middle mb-0 expense-recap-table">
                         <thead class="table-dark">
                             <tr>
-                                <th class="text-center" style="width: 42px">
+                                <th class="text-center" style="width: 4%;">
                                     <input type="checkbox" id="expense-list-select-all" class="form-check-input" aria-label="Select all expenses on this page">
                                 </th>
-                                <th>Kode</th>
-                                <th>Tanggal</th>
-                                <th>Status</th>
-                                <th>Komponen</th>
-                                <th>Admin</th>
-                                <th class="text-end">Total Biaya</th>
-                                <th class="text-center">Aksi</th>
+                                <th style="width: 22%;">Kode</th>
+                                <th style="width: 15%;">Tanggal</th>
+                                <th style="width: 17%;">Status</th>
+                                <th style="width: 17%;">Admin</th>
+                                <th style="width: 15%;" class="text-end">Total Biaya</th>
+                                <th style="width: 10%;" class="text-center">Aksi</th>
                             </tr>
                         </thead>
                         <tbody>
                             @forelse($records as $record)
+                                @php
+                                    $componentSummary = $record->items
+                                        ->map(fn ($item) => $item->NAMA_KOMPONEN.': Rp '.number_format((int) $item->HARGA, 0, ',', '.'))
+                                        ->implode("\n") ?: 'Tidak ada komponen biaya';
+                                @endphp
                                 <tr>
                                     <td class="text-center">
                                         <input type="checkbox" name="ids[]" value="{{ $record->id }}" class="form-check-input expense-list-checkbox" aria-label="Select {{ $record->KD_NOTA_BK }}">
                                     </td>
-                                    <td class="fw-semibold">{{ $record->KD_NOTA_BK }}</td>
+                                    <td class="fw-semibold">
+                                        <span class="d-inline-flex align-items-center gap-2">
+                                            <span>{{ $record->KD_NOTA_BK }}</span>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary expense-info-button"
+                                                    data-bs-toggle="tooltip" data-bs-placement="right"
+                                                    data-bs-custom-class="expense-components-tooltip"
+                                                    data-bs-title="{{ $componentSummary }}"
+                                                    aria-label="Komponen biaya {{ $record->KD_NOTA_BK }}: {{ $componentSummary }}">i</button>
+                                        </span>
+                                    </td>
                                     <td>
                                         {{ $record->TGL_TRANSAKSI?->format('d-m-Y') }}
                                         <small class="d-block text-muted">{{ substr($record->WKT_TRANSAKSI, 0, 5) }}</small>
@@ -120,16 +170,6 @@
                                         <span class="badge {{ $record->STATUS_PENGELUARAN === \App\Models\BiayaPengeluaran::STATUS_VEHICLE ? 'bg-warning text-dark' : 'bg-info text-dark' }}">
                                             {{ $record->status_label }}
                                         </span>
-                                    </td>
-                                    <td>
-                                        @foreach($record->items->take(3) as $item)
-                                            <span class="badge bg-light text-dark border me-1 mb-1">
-                                                {{ $item->NAMA_KOMPONEN }}: Rp {{ number_format($item->HARGA, 0, ',', '.') }}
-                                            </span>
-                                        @endforeach
-                                        @if($record->items->count() > 3)
-                                            <small class="text-muted">+{{ $record->items->count() - 3 }} lainnya</small>
-                                        @endif
                                     </td>
                                     <td>{{ $record->NAMA_ADMIN }}</td>
                                     <td class="text-end fw-bold">Rp {{ number_format($record->TOTAL_BAYAR, 0, ',', '.') }}</td>
@@ -141,7 +181,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="8" class="text-center text-muted py-5">
+                                    <td colspan="7" class="text-center text-muted py-5">
                                         Belum ada transaksi biaya pengeluaran yang sesuai filter.
                                     </td>
                                 </tr>
@@ -196,6 +236,10 @@
     });
 
     updateExpenseListSelection();
+
+    document.querySelectorAll('.expense-recap-table [data-bs-toggle="tooltip"]').forEach(function (element) {
+        bootstrap.Tooltip.getOrCreateInstance(element, { container: 'body' });
+    });
 </script>
 
 </x-app-layout>

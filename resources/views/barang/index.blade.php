@@ -471,6 +471,20 @@
             minimumResultsForSearch: 0,
             width: '100%',
             dropdownParent: jQuery(modal),
+            ajax: {
+                url: @json(route('barang.retur_stock_options')),
+                dataType: 'json',
+                delay: 250,
+                data: params => ({q: params.term || '', page: params.page || 1}),
+                processResults: response => response,
+            },
+        }).on('select2:select', event => {
+            const option = barangSelect.options[barangSelect.selectedIndex];
+            if (!option) return;
+            option.dataset.stockDus = event.params.data.stock_dus;
+            option.dataset.stockPack = event.params.data.stock_pack;
+            option.dataset.stockPcs = event.params.data.stock_pcs;
+            updateAvailableStock();
         });
     }
 

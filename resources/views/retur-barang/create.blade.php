@@ -241,7 +241,7 @@ function addRow(values = {}) {
             <input type="hidden" name="items[${index}][kondisi]" value="${escapeHtml(values.kondisi || 'baik')}">
             <div class="input-group">
                 <span class="input-group-text">Rp</span>
-                <input type="number" name="items[${index}][harga_satuan]" class="form-control text-end item-price" min="0" value="${escapeHtml(values.harga_satuan ?? 0)}">
+                <input type="number" name="items[${index}][harga_satuan]" class="form-control text-end item-price" min="0" value="${escapeHtml(values.harga_satuan ?? 0)}" required>
             </div>
         </td>
         <td><input type="text" name="items[${index}][alasan]" class="form-control" maxlength="255" value="${escapeHtml(values.alasan ?? '')}" placeholder="Alasan retur" required></td>
@@ -259,7 +259,7 @@ function syncRow(row, fillPrice = false) {
     const priceInput = row.querySelector('.item-price');
     if (barang) {
         row.querySelector('.item-stock').textContent = barang.stok?.[unit] ?? 0;
-        if (fillPrice || Number(priceInput.value || 0) <= 0) {
+        if (fillPrice) {
             priceInput.value = barang.prices?.[unit] ?? 0;
         }
     } else {
@@ -318,8 +318,9 @@ document.getElementById('returnForm').addEventListener('submit', function (event
         const barangId = row.querySelector('.item-barang').value;
         const unit = row.querySelector('.item-unit').value;
         const qty = Number(row.querySelector('.item-qty').value || 0);
-        const price = Number(row.querySelector('.item-price').value || 0);
-        if (!barangId || qty <= 0 || price < 0) {
+        const priceValue = row.querySelector('.item-price').value;
+        const price = Number(priceValue);
+        if (!barangId || qty <= 0 || priceValue === '' || price < 0) {
             event.preventDefault(); showClientError('Lengkapi nama barang, qty, dan harga retur.'); return;
         }
         keys.push(barangId + ':' + unit);

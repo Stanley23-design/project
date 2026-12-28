@@ -8,6 +8,43 @@
     ];
 @endphp
 
+<style>
+    .expense-info-button {
+        width: 1.4rem;
+        height: 1.4rem;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        font-size: .8rem;
+        font-weight: 700;
+        line-height: 1;
+        flex-shrink: 0;
+    }
+
+    .expense-components-tooltip .tooltip-inner {
+        max-width: 420px;
+        max-height: 18rem;
+        overflow-y: auto;
+        text-align: left;
+        white-space: pre-line;
+    }
+
+    .operational-cost-recap-table {
+        table-layout: fixed;
+        min-width: 920px;
+    }
+
+    @media screen {
+        table.table.operational-cost-recap-table > :not(caption) > * > * {
+            font-size: 1rem !important;
+            padding: .6rem .65rem;
+            overflow-wrap: anywhere;
+        }
+    }
+</style>
+
 <div class="container py-5">
     <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2 no-print">
         <div>
@@ -97,20 +134,19 @@
         <div class="card-body p-0">
             <form id="operational-cost-print-form" method="GET" action="{{ route('biaya_operasional.print') }}" target="_blank">
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
+                    <table class="table table-hover align-middle mb-0 operational-cost-recap-table">
                         <thead class="table-dark">
                             <tr>
-                                <th style="width:42px;">
+                                <th style="width:4%;">
                                     <input type="checkbox" id="operational-cost-select-all" class="form-check-input"
                                            aria-label="Pilih semua biaya operasional pada halaman ini">
                                 </th>
-                                <th>Kode / Tanggal</th>
-                                <th>Sales / Wilayah</th>
-                                <th>Supir / Helper</th>
-                                <th>Komponen Biaya</th>
-                                <th class="text-end">Total</th>
-                                <th class="text-center">Status</th>
-                                <th class="text-center no-print">Aksi</th>
+                                <th style="width:22%;">Kode / Tanggal</th>
+                                <th style="width:22%;">Sales / Wilayah</th>
+                                <th style="width:18%;">Supir / Helper</th>
+                                <th style="width:15%;" class="text-end">Total</th>
+                                <th style="width:10%;" class="text-center">Status</th>
+                                <th style="width:9%;" class="text-center no-print">Aksi</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -118,6 +154,9 @@
                                 @php
                                     $status = $statusLabels[(int) $record->CLOSING] ?? ['Tidak diketahui', 'bg-secondary'];
                                     $costItems = $record->BIAYA_OPERASIONAL ?? [];
+                                    $componentSummary = collect($costItems)
+                                        ->map(fn ($cost) => ($cost['komponen'] ?? '-').': Rp '.number_format((int) ($cost['harga'] ?? 0), 0, ',', '.'))
+                                        ->implode("\n") ?: 'Tidak ada komponen biaya';
                                 @endphp
                                 <tr>
                                     <td>
@@ -126,7 +165,14 @@
                                                aria-label="Pilih biaya {{ $record->KD_NOTA_K }}">
                                     </td>
                                     <td>
-                                        <strong>{{ $record->KD_NOTA_K }}</strong>
+                                        <span class="d-inline-flex align-items-center gap-2">
+                                            <strong>{{ $record->KD_NOTA_K }}</strong>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary expense-info-button"
+                                                    data-bs-toggle="tooltip" data-bs-placement="right"
+                                                    data-bs-custom-class="expense-components-tooltip"
+                                                    data-bs-title="{{ $componentSummary }}"
+                                                    aria-label="Komponen biaya {{ $record->KD_NOTA_K }}: {{ $componentSummary }}">i</button>
+                                        </span>
                                         <small class="d-block text-muted">{{ $record->TGL_TRANSAKSI?->format('d-m-Y') }}</small>
                                     </td>
                                     <td>
@@ -137,16 +183,6 @@
                                         {{ $record->supir->nama_karyawan ?? '-' }}
                                         <small class="d-block text-muted">Helper: {{ $record->helper->nama_karyawan ?? '-' }}</small>
                                     </td>
-                                    <td>
-                                        @foreach(array_slice($costItems, 0, 3) as $cost)
-                                            <span class="badge bg-light text-dark border me-1 mb-1">
-                                                {{ $cost['komponen'] ?? '-' }}: Rp {{ number_format((int) ($cost['harga'] ?? 0), 0, ',', '.') }}
-                                            </span>
-                                        @endforeach
-                                        @if(count($costItems) > 3)
-                                            <small class="text-muted">+{{ count($costItems) - 3 }} lainnya</small>
-                                        @endif
-                                    </td>
                                     <td class="text-end fw-bold">Rp {{ number_format($record->total_biaya_operasional, 0, ',', '.') }}</td>
                                     <td class="text-center"><span class="badge {{ $status[1] }}">{{ $status[0] }}</span></td>
                                     <td class="text-center no-print">
@@ -156,7 +192,7 @@
                                     </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="8" class="text-center text-muted py-5">Belum ada biaya operasional Barang Keluar yang sesuai filter.</td></tr>
+                                <tr><td colspan="7" class="text-center text-muted py-5">Belum ada biaya operasional Barang Keluar yang sesuai filter.</td></tr>
                             @endforelse
                         </tbody>
                     </table>
@@ -208,6 +244,10 @@ operationalCostPrintForm?.addEventListener('submit', function (event) {
     }
 });
 updateOperationalCostSelection();
+
+document.querySelectorAll('.operational-cost-recap-table [data-bs-toggle="tooltip"]').forEach(function (element) {
+    bootstrap.Tooltip.getOrCreateInstance(element, { container: 'body' });
+});
 </script>
 
 </x-app-layout>

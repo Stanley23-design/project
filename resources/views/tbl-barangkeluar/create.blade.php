@@ -150,7 +150,7 @@
                                             <option value="pcs" @selected($selectedJenis === 'pcs')>Pcs</option>
                                         </select>
                                     </td>
-                                    <td><span class="badge bg-secondary item-stock-display">{{ $available }}</span></td>
+                                    <td><span class="item-stock-display">{{ $available }}</span></td>
                                     <td><button type="button" class="btn btn-sm btn-outline-danger btn-remove-row">Hapus</button></td>
                                 </tr>
                             @endforeach
@@ -304,7 +304,7 @@
             <td><select name="items[${itemIndex}][barang_id]" class="form-select item-barang-select" required><option value="">-- Pilih Barang --</option></select></td>
             <td><input type="number" name="items[${itemIndex}][qty]" class="form-control item-qty" value="1" min="1" required></td>
             <td><select name="items[${itemIndex}][jenis]" class="form-select item-jenis" required><option value="dus">Dus</option><option value="pack">Pack</option><option value="pcs">Pcs</option></select></td>
-            <td><span class="badge bg-secondary item-stock-display">0</span></td>
+            <td><span class="item-stock-display">0</span></td>
             <td><button type="button" class="btn btn-sm btn-outline-danger btn-remove-row">Hapus</button></td>`;
         itemsBody.appendChild(row);
         itemIndex++;

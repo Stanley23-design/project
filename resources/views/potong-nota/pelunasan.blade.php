@@ -115,6 +115,7 @@
                                 <div class="mb-3">
                                     <label class="form-label" for="settlementMethod">Metode Pelunasan</label>
                                     <select name="metode_pembayaran" id="settlementMethod" class="form-select" required>
+                                        <option value="cash" @selected(old('metode_pembayaran') === 'cash')>Cash</option>
                                         <option value="transfer" @selected(old('metode_pembayaran', 'transfer') === 'transfer')>Transfer</option>
                                         <option value="giro" @selected(old('metode_pembayaran') === 'giro')>Giro</option>
                                     </select>
@@ -223,7 +224,7 @@
                 giroFields.classList.toggle('d-none', !isGiro);
                 noGiroInput.required = isGiro;
                 giroDaysInput.required = isGiro;
-                settlementSubmit.textContent = isGiro ? 'Hold Giro Pelunasan' : 'Simpan Pelunasan Transfer';
+                settlementSubmit.textContent = isGiro ? 'Hold Giro Pelunasan' : `Simpan Pelunasan ${settlementMethod.value === 'cash' ? 'Cash' : 'Transfer'}`;
             }
             fullPayment.addEventListener('change', syncFullPayment);
             settlementMethod.addEventListener('change', syncSettlementMethod);

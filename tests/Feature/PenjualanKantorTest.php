@@ -17,6 +17,57 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+it('loads and safely saves an imported office sale with a legacy product id', function () {
+    $context = officeUnitStockContext();
+    $item = [
+        'barang_id' => $context['mainProduct']->id,
+        'nama_barang' => $context['mainProduct']->nama_barang,
+        'qty' => 2, 'jenis' => 'pack', 'harga_jual' => 150,
+    ];
+    $payload = [
+        'kd_nota_beli' => 'PKN-LEGACY-EDIT', 'tanggal_penjualan' => '2026-07-28 10:00:00',
+        'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [$item],
+    ];
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), $payload)->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    $legacyItem = $sale->items[0];
+    $legacyItem['legacy_barang_id'] = $legacyItem['barang_id'];
+    unset($legacyItem['barang_id']);
+    $sale->update(['items' => [$legacyItem]]);
+
+    $this->get(route('penjualan_kantor.edit', $sale))->assertOk()
+        ->assertSee('<option value="'.$context['mainProduct']->id.'" selected>Barang Kantor Pack</option>', false);
+    $this->put(route('penjualan_kantor.update', $sale), $payload)->assertSessionHasNoErrors();
+    expect($context['mainProduct']->fresh()->stok_sub)->toBe(3);
+    $payload['items'][0]['qty'] = 3;
+    $this->put(route('penjualan_kantor.update', $sale), $payload)->assertSessionHasNoErrors();
+    expect($context['mainProduct']->fresh()->stok_sub)->toBe(2);
+});
+
+it('rejects editing an imported office sale when the legacy product id does not match its name', function () {
+    $context = officeUnitStockContext();
+    $payload = [
+        'kd_nota_beli' => 'PKN-LEGACY-MISMATCH', 'tanggal_penjualan' => '2026-07-28 10:00:00',
+        'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [[
+            'barang_id' => $context['mainProduct']->id, 'nama_barang' => $context['mainProduct']->nama_barang,
+            'qty' => 2, 'jenis' => 'pack', 'harga_jual' => 150,
+        ]],
+    ];
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), $payload)->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    $legacyItem = $sale->items[0];
+    $legacyItem['legacy_barang_id'] = $context['bonusProduct']->id;
+    unset($legacyItem['barang_id']);
+    $sale->update(['items' => [$legacyItem]]);
+
+    $this->put(route('penjualan_kantor.update', $sale), $payload)->assertSessionHasErrors('items');
+    expect($context['mainProduct']->fresh()->stok_sub)->toBe(3)
+        ->and($context['bonusProduct']->fresh()->stok_sub)->toBe(3)
+        ->and($sale->fresh()->items[0])->not->toHaveKey('barang_id');
+});
+
 function officeUnitStockContext(): array
 {
     $user = User::factory()->create();

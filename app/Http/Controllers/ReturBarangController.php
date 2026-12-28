@@ -264,7 +264,7 @@ class ReturBarangController extends Controller
             'items.*.barang_id' => 'required|integer|exists:barangs,id',
             'items.*.qty' => 'required|integer|min:1',
             'items.*.jenis' => 'required|in:dus,pack,pcs',
-            'items.*.harga_satuan' => 'nullable|integer|min:0|max:999999999999',
+            'items.*.harga_satuan' => 'required|integer|min:0|max:999999999999',
             'items.*.kondisi' => 'required|in:baik,rusak,kedaluwarsa',
             'items.*.alasan' => 'required|string|max:255',
         ]);

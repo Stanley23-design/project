@@ -135,7 +135,7 @@
                 <div class="card-header bg-info text-white fw-semibold">Pergerakan Barang</div>
                 <div class="card-body p-0">
                     <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0">
+                        <table class="table table-hover align-middle mb-0" style="--bs-table-hover-bg: #e8f5e9;">
                             <thead class="table-dark">
                                 <tr class="text-center">
                                     <th class="text-start">Nama Barang</th>

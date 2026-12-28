@@ -104,6 +104,7 @@ class BiayaOperasionalController extends Controller
         $routes = TblBarangkeluar::query()
             ->with(['sales', 'wilayah'])
             ->where('CLOSING', '!=', TblBarangkeluar::STATUS_DIBATALKAN)
+            ->orderBy('CLOSING')
             ->orderByDesc('TGL_TRANSAKSI')
             ->orderByDesc('id')
             ->get();

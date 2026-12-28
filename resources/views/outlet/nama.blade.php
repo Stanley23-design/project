@@ -188,7 +188,7 @@
                             <label class="form-label">Wilayah</label>
                             <select name="id_wilayah" class="form-select" required>
                                 <option value="">-- Pilih Wilayah --</option>
-                                @foreach(\App\Models\Wilayah::all() as $w)
+                                @foreach(\App\Models\Wilayah::active()->get() as $w)
                                     <option value="{{ $w->id }}" {{ $outlet->id_wilayah == $w->id ? 'selected' : '' }}>
                                         {{ $w->nama_wilayah }}
                                     </option>
@@ -258,7 +258,7 @@
                             <label class="form-label">Wilayah</label>
                             <select name="id_wilayah" class="form-select" required>
                                 <option value="">-- Pilih Wilayah --</option>
-                                @foreach(\App\Models\Wilayah::all() as $w)
+                                @foreach(\App\Models\Wilayah::active()->get() as $w)
                                     <option value="{{ $w->id }}">
                                         {{ $w->nama_wilayah }}
                                     </option>

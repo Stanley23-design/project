@@ -31,6 +31,9 @@ class FinancialStatusQuery
             $search = '%'.$filters['search'].'%';
             $query->where(fn ($q) => $q->where('source_code', 'like', $search)->orWhere('party_name', 'like', $search));
         }
+        if (!empty($filters['party_id'])) {
+            $query->where($accountType === FinancialBalance::TYPE_RECEIVABLE ? 'outlet_id' : 'distributor_id', (int) $filters['party_id']);
+        }
         if (!empty($filters['status'])) {
             $query->whereIn('status', $filters['status']);
         }

@@ -43,6 +43,15 @@
     </style>
 @endif
 
+@if(!$isGiroPage)
+    <style>
+        #statusPartyFilter + .select2-container { width: 100% !important; }
+        #statusPartyFilter + .select2-container .select2-selection--single { height: calc(1.5em + .75rem + 2px); border: 2px solid #6c757d; border-radius: .375rem; }
+        #statusPartyFilter + .select2-container .select2-selection__rendered { color: #212529; line-height: 1.5; padding: .375rem 2.25rem .375rem .75rem; }
+        #statusPartyFilter + .select2-container .select2-selection__arrow { height: 100%; right: .5rem; }
+    </style>
+@endif
+
 <div class="container py-5">
     <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
         <div>
@@ -89,6 +98,17 @@
                     <label class="form-label">Cari</label>
                     <input type="search" name="search" class="form-control" value="{{ $filters['search'] ?? '' }}" placeholder="Kode nota atau nama pihak">
                 </div>
+                @if(!$isGiroPage)
+                    <div class="col-lg-4 col-md-6">
+                        <label for="statusPartyFilter" class="form-label">{{ $isReceivable ? 'Outlet' : 'Distributor' }}</label>
+                        <select name="party_id" id="statusPartyFilter" class="form-select">
+                            <option value="">{{ $isReceivable ? '-- Semua Outlet --' : '-- Semua Distributor --' }}</option>
+                            @if(!empty($selectedParty))
+                                <option value="{{ $selectedParty->id }}" selected>{{ $isReceivable ? $selectedParty->nama_outlet : $selectedParty->nama_distributor }}</option>
+                            @endif
+                        </select>
+                    </div>
+                @endif
                 @if($isReceivable)
                     <div class="col-lg-4 col-md-6 wilayah-filter">
                         <label for="wilayah_ids" class="form-label">Wilayah{{ $isGiroPage ? ' (maksimal 2)' : '' }}</label>
@@ -300,13 +320,14 @@
     <div class="d-flex justify-content-center mt-3">{{ $records->links() }}</div>
 </div>
 
-@if($isReceivable)
+@if($isReceivable || !$isGiroPage)
     <link href="{{ asset('vendor/select2/css/select2.min.css') }}" rel="stylesheet">
     <script src="{{ asset('vendor/jquery/jquery-3.7.1.min.js') }}"></script>
     <script src="{{ asset('vendor/select2/js/select2.min.js') }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             if (window.jQuery && jQuery.fn.select2) {
+                @if($isReceivable)
                 jQuery('#wilayah_ids').select2({
                     placeholder: @json($isGiroPage ? '-- Pilih hingga 2 Wilayah --' : '-- Semua Wilayah --'),
                     allowClear: true,
@@ -314,6 +335,18 @@
                     minimumResultsForSearch: 0,
                     width: '100%'
                 });
+                @endif
+                @if(!$isGiroPage)
+                jQuery('#statusPartyFilter').select2({
+                    ajax: {url: @json(route('pelunasan.status_party_options')), dataType: 'json', delay: 250,
+                        data: params => ({jenis: @json($type), q: params.term || '', page: params.page || 1}),
+                        processResults: response => response},
+                    placeholder: @json($isReceivable ? '-- Semua Outlet --' : '-- Semua Distributor --'),
+                    allowClear: true,
+                    minimumResultsForSearch: 0,
+                    width: '100%'
+                });
+                @endif
             }
         });
     </script>

@@ -33,10 +33,15 @@ class OutletController extends Controller
         return view('outlet.nama', compact('outlets', 'search'));
     }
 
-    public function inactive()
+    public function inactive(Request $request)
     {
+        $filters = $request->validate(['q' => 'nullable|string|max:100', 'selected_id' => 'nullable|integer|min:1', 'format' => 'nullable|in:options']);
+        $query = Outlet::where('is_active', false);
+        if (($filters['format'] ?? null) === 'options') {
+            return \App\Queries\SelectOptions::respond($request, $query, 'nama_outlet', ['id', 'nama_outlet']);
+        }
         return view('components.inactive-master-rows', [
-            'records' => Outlet::where('is_active', false)->latest('id')->simplePaginate(10, ['id', 'nama_outlet']),
+            'records' => $query->when($filters['selected_id'] ?? null, fn ($q, $id) => $q->whereKey($id))->when($filters['q'] ?? null, fn ($q, $term) => $q->where('nama_outlet', 'like', '%'.$term.'%'))->latest('id')->simplePaginate(10, ['id', 'nama_outlet'])->withQueryString(),
             'nameColumn' => 'nama_outlet',
             'nameHeading' => 'Nama Outlet',
             'activationRoute' => 'outlet.aktivasi',
@@ -48,7 +53,12 @@ class OutletController extends Controller
         $validated = $request->validate(['is_active' => 'required|boolean', 'from_inactive' => 'sometimes|boolean']);
         $active = (bool) $validated['is_active'];
         DB::transaction(function () use ($id, $active) {
+            $regionId = Outlet::findOrFail($id)->id_wilayah;
+            $region = Wilayah::lockForUpdate()->findOrFail($regionId);
             $outlet = Outlet::lockForUpdate()->findOrFail($id);
+            if ($active && (!$region->is_active || $outlet->id_wilayah != $regionId)) {
+                throw ValidationException::withMessages(['is_active' => 'Aktifkan wilayah outlet terlebih dahulu.']);
+            }
             $outlet->is_active = $active;
             $outlet->save();
         }, 3);
@@ -66,7 +76,10 @@ class OutletController extends Controller
             'no_telp' => 'required|string|max:20',
         ]);
 
-        Outlet::create($validated);
+        DB::transaction(function () use ($validated) {
+            $this->lockActiveWilayah($validated['id_wilayah']);
+            Outlet::create($validated);
+        }, 3);
 
         return redirect()->route('outlet.index')
             ->with('success', '✅ Data outlet berhasil ditambahkan.');
@@ -88,9 +101,10 @@ class OutletController extends Controller
             'no_telp' => 'required|string|max:20',
         ]);
 
-        $outlet = Outlet::findOrFail($id);
-
-        $outlet->update($validated);
+        DB::transaction(function () use ($id, $validated) {
+            $this->lockActiveWilayah($validated['id_wilayah']);
+            Outlet::lockForUpdate()->findOrFail($id)->update($validated);
+        }, 3);
 
         return redirect()->route('outlet.index')
             ->with('success', '✅ Data outlet berhasil diperbarui.');
@@ -108,5 +122,13 @@ class OutletController extends Controller
 
         return redirect()->route('outlet.index')
             ->with('success', '🗑️ Data outlet berhasil dihapus.');
+    }
+
+    private function lockActiveWilayah($id): void
+    {
+        $region = Wilayah::lockForUpdate()->findOrFail($id);
+        if (!$region->is_active) {
+            throw ValidationException::withMessages(['id_wilayah' => 'Wilayah tidak aktif.']);
+        }
     }
 }

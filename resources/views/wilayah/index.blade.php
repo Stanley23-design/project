@@ -7,11 +7,14 @@
             <h2 class="fw-bold text-primary mb-0">🗺️ Data Wilayah</h2>
         </div>
 
+        <div class="d-flex gap-2">
+        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#inactiveMasterModal">Wilayah Nonaktif</button>
         <button class="btn btn-primary"
             data-bs-toggle="modal"
             data-bs-target="#addModal">
             ➕ Tambah Wilayah
         </button>
+        </div>
     </div>
 
     <form action="{{ route('wilayah.index') }}"
@@ -43,6 +46,7 @@
             {{ session('error') }}
         </div>
     @endif
+    @error('is_active')<div class="alert alert-danger" role="alert">{{ $message }}</div>@enderror
     <div class="card shadow border-0">
         <div class="card-body p-0">
             <div style="max-height:600px;overflow-y:auto;">
@@ -73,6 +77,15 @@
                                         data-bs-target="#editModal{{ $wilayah->id }}">
                                         ✏️
                                     </button>
+
+                                    @if(auth()->user()->isAdmin())
+                                    <form action="{{ route('wilayah.aktivasi', $wilayah->id) }}" method="POST" onsubmit="return confirm('Nonaktifkan wilayah ini? Riwayat tetap tersimpan.')">
+                                        @csrf
+                                        @method('PATCH')
+                                        <input type="hidden" name="is_active" value="0">
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary">Nonaktifkan</button>
+                                    </form>
+                                    @endif
 
                                     <form action="{{ route('wilayah.destroy',$wilayah->id) }}"
                                         method="POST"
@@ -166,5 +179,6 @@
         </div>
     </div>
 
+    <x-inactive-master-modal title="Wilayah Nonaktif" :endpoint="route('wilayah.inactive')" />
 </div>
 </x-app-layout>

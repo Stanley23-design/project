@@ -78,6 +78,42 @@ it('loads and replaces existing costs for a barang keluar record', function () {
         ->and($record->operationalExpenseEntries()->first()->amount_delta)->toBe(150000);
 });
 
+it('lists belum closing deliveries before sudah closing deliveries in the input dropdown', function () {
+    $user = User::factory()->create();
+    $closedNewer = makeBiayaOperasionalRoute($user, [
+        'NO_NOTA_K' => 11,
+        'KD_NOTA_K' => 'BK-TEST-CLOSED-NEWER',
+        'TGL_TRANSAKSI' => '2026-07-22',
+        'CLOSING' => TblBarangkeluar::STATUS_SUDAH_CLOSING,
+    ]);
+    $openOlder = makeBiayaOperasionalRoute($user, [
+        'NO_NOTA_K' => 12,
+        'KD_NOTA_K' => 'BK-TEST-OPEN-OLDER',
+        'TGL_TRANSAKSI' => '2026-07-20',
+    ]);
+    $openNewer = makeBiayaOperasionalRoute($user, [
+        'NO_NOTA_K' => 13,
+        'KD_NOTA_K' => 'BK-TEST-OPEN-NEWER',
+        'TGL_TRANSAKSI' => '2026-07-23',
+    ]);
+    $closedOlder = makeBiayaOperasionalRoute($user, [
+        'NO_NOTA_K' => 14,
+        'KD_NOTA_K' => 'BK-TEST-CLOSED-OLDER',
+        'TGL_TRANSAKSI' => '2026-07-19',
+        'CLOSING' => TblBarangkeluar::STATUS_SUDAH_CLOSING,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('biaya_operasional.create'))
+        ->assertOk()
+        ->assertSeeInOrder([
+            $openNewer->KD_NOTA_K,
+            $openOlder->KD_NOTA_K,
+            $closedNewer->KD_NOTA_K,
+            $closedOlder->KD_NOTA_K,
+        ]);
+});
+
 it('recaps only barang keluar records that have operational costs', function () {
     $user = User::factory()->create();
     $withCosts = makeBiayaOperasionalRoute($user, [

@@ -82,7 +82,7 @@ class TblBarangkeluarController extends Controller
     public function create()
     {
         $kd_nota_k = $this->generateKodeNota();
-        $wilayahs = Wilayah::orderBy('nama_wilayah')->get();
+        $wilayahs = Wilayah::active()->orderBy('nama_wilayah')->get();
         $driverStatus = StatusKaryawan::where('nama_status_karyawan', 'driver')->first();
         $salesStatus = StatusKaryawan::where('nama_status_karyawan', 'sales')->first();
         $helperStatus = StatusKaryawan::where('nama_status_karyawan', 'helper')->first();
@@ -127,7 +127,7 @@ class TblBarangkeluarController extends Controller
                 'regex:/^BK-PMD\/\d{4}-\d{4,}$/',
                 'unique:tbl_barangkeluar,KD_NOTA_K',
             ],
-            'ID_WILAYAH' => 'required|integer|exists:wilayahs,id',
+            'ID_WILAYAH' => 'required|integer|exists:wilayahs,id,is_active,1',
             'ID_SUPIR' => 'required|integer|exists:karyawans,id',
             'ID_SALES' => 'required|integer|exists:karyawans,id',
             'ID_HELPER' => 'nullable|integer|exists:karyawans,id',
@@ -143,6 +143,9 @@ class TblBarangkeluarController extends Controller
         ]);
 
         $record = DB::transaction(function () use ($validated) {
+            if (!Wilayah::whereKey($validated['ID_WILAYAH'])->lockForUpdate()->firstOrFail()->is_active) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['ID_WILAYAH' => 'Wilayah tidak aktif.']);
+            }
             $lastNumber = TblBarangkeluar::query()
                 ->orderByDesc('NO_NOTA_K')
                 ->lockForUpdate()

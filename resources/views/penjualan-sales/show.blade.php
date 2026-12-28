@@ -1,5 +1,17 @@
 <x-app-layout>
 
+@php
+    $financialBalance = $penjualanSales->relationLoaded('financialBalance') ? $penjualanSales->getRelation('financialBalance') : null;
+    $paymentStatus = $penjualanSales->sts_batal ? 'Dibatalkan' : match ($financialBalance?->status ?? ($penjualanSales->sts_lunas ? 'lunas' : 'belum_lunas')) {
+        'lunas' => 'Lunas',
+        'sebagian' => 'Sebagian',
+        default => 'Belum Lunas',
+    };
+    $returDeduction = (int) $penjualanSales->returBarangs->sum('nilai_potong_nota');
+    $otherDeduction = max(0, (int) ($financialBalance?->deduction_amount ?? 0) - $returDeduction);
+    $remainingAmount = (int) ($financialBalance?->remaining_amount ?? max(0, $penjualanSales->total_bayar - $returDeduction));
+@endphp
+
 <div class="container py-5">
     <div class="d-flex justify-content-between align-items-start mb-4 flex-wrap gap-2">
         <div>
@@ -101,20 +113,22 @@
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-3"><small class="text-muted d-block">Jenis Pembayaran</small><strong>{{ $penjualanSales->jenisPembayaran->nama_jenis ?? '-' }}</strong></div>
-                <div class="col-md-3"><small class="text-muted d-block">Status</small><strong>{{ $penjualanSales->sts_lunas ? 'Lunas' : 'Belum Lunas' }}</strong></div>
+                <div class="col-md-3"><small class="text-muted d-block">Status</small><strong>{{ $paymentStatus }}</strong></div>
                 <div class="col-md-3"><small class="text-muted d-block">Insentif Sales</small><strong>{{ $penjualanSales->insentif_enabled ? 'Ya ('.rtrim(rtrim(number_format((float) $penjualanSales->insentif_rate, 4, '.', ''), '0'), '.').'%)' : 'Tidak' }}</strong></div>
                 @if($penjualanSales->tgl_cairkredit)<div class="col-md-3"><small class="text-muted d-block">Jatuh Tempo Kredit</small><strong>{{ $penjualanSales->tgl_cairkredit->format('d/m/Y') }}</strong></div>@endif
                 @if($penjualanSales->tgl_cairgiro)<div class="col-md-3"><small class="text-muted d-block">Jatuh Tempo Giro</small><strong>{{ $penjualanSales->tgl_cairgiro->format('d/m/Y') }}</strong></div>@endif
             </div>
             @if($penjualanSales->keterangan)<hr><p class="mb-0"><strong>Keterangan:</strong> {{ $penjualanSales->keterangan }}</p>@endif
             <hr>
-            <div class="row justify-content-end"><div class="col-md-5">
+            <div class="row justify-content-between"><div class="col-md-6"><x-invoice-payment-history :balance="$financialBalance" /></div><div class="col-md-5">
                 <div class="d-flex justify-content-between"><span>Subtotal</span><strong>Rp {{ number_format($penjualanSales->subtotal, 0, ',', '.') }},-</strong></div>
                 <div class="d-flex justify-content-between"><span>Potongan</span><strong>Rp {{ number_format($penjualanSales->diskon_potongan, 0, ',', '.') }},-</strong></div>
                 <div class="d-flex justify-content-between"><span>PPN ({{ rtrim(rtrim(number_format((float) $penjualanSales->ppn, 2, '.', ''), '0'), '.') }}%)</span><strong>Rp {{ number_format($penjualanSales->nilai_ppn, 0, ',', '.') }},-</strong></div><hr class="my-2">
                 <div class="d-flex justify-content-between fs-5 text-primary"><span class="fw-semibold">Grand Total</span><strong>Rp {{ number_format($penjualanSales->total_bayar, 0, ',', '.') }},-</strong></div>
-                <div class="d-flex justify-content-between text-danger"><span>Potong Nota Retur</span><strong>- Rp {{ number_format($penjualanSales->returBarangs->sum('nilai_potong_nota'), 0, ',', '.') }},-</strong></div>
-                <div class="d-flex justify-content-between fw-bold"><span>Sisa Nilai Tagihan</span><strong>Rp {{ number_format(max(0, $penjualanSales->total_bayar - $penjualanSales->returBarangs->sum('nilai_potong_nota')), 0, ',', '.') }},-</strong></div>
+                @if($financialBalance)<div class="d-flex justify-content-between"><span>Sudah Dibayar</span><strong>- Rp {{ number_format($financialBalance->paid_amount, 0, ',', '.') }},-</strong></div>@endif
+                <div class="d-flex justify-content-between text-danger"><span>Potong Nota Retur</span><strong>- Rp {{ number_format($returDeduction, 0, ',', '.') }},-</strong></div>
+                @if($otherDeduction > 0)<div class="d-flex justify-content-between text-danger"><span>Potong Nota Lainnya</span><strong>- Rp {{ number_format($otherDeduction, 0, ',', '.') }},-</strong></div>@endif
+                <div class="d-flex justify-content-between fw-bold"><span>Sisa Nilai Tagihan</span><strong>Rp {{ number_format($remainingAmount, 0, ',', '.') }},-</strong></div>
             </div></div>
         </div>
     </div>

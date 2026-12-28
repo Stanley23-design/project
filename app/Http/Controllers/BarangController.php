@@ -14,6 +14,18 @@ use Illuminate\Validation\ValidationException;
 
 class BarangController extends Controller
 {
+    public function returStockOptions(Request $request)
+    {
+        return \App\Queries\SelectOptions::respond($request, Barang::active(), 'nama_barang',
+            ['id', 'nama_barang', 'qtystok', 'stok_sub', 'stok_super_sub'], fn ($barang) => [
+                'id' => (string) $barang->id,
+                'text' => $barang->nama_barang,
+                'stock_dus' => (int) $barang->qtystok,
+                'stock_pack' => (int) $barang->stok_sub,
+                'stock_pcs' => (int) $barang->stok_super_sub,
+            ]);
+    }
+
     public function index(Request $request)
     {
         $search = $request->search;
@@ -30,10 +42,15 @@ class BarangController extends Controller
         return view('barang.index', compact('barangs', 'search', 'satuans'));
     }
 
-    public function inactive()
+    public function inactive(Request $request)
     {
+        $filters = $request->validate(['q' => 'nullable|string|max:100', 'selected_id' => 'nullable|integer|min:1', 'format' => 'nullable|in:options']);
+        $query = Barang::where('is_active', false);
+        if (($filters['format'] ?? null) === 'options') {
+            return \App\Queries\SelectOptions::respond($request, $query, 'nama_barang', ['id', 'nama_barang']);
+        }
         return view('components.inactive-master-rows', [
-            'records' => Barang::where('is_active', false)->latest('id')->simplePaginate(10, ['id', 'nama_barang']),
+            'records' => $query->when($filters['selected_id'] ?? null, fn ($q, $id) => $q->whereKey($id))->when($filters['q'] ?? null, fn ($q, $term) => $q->where('nama_barang', 'like', '%'.$term.'%'))->latest('id')->simplePaginate(10, ['id', 'nama_barang'])->withQueryString(),
             'nameColumn' => 'nama_barang',
             'nameHeading' => 'Nama Barang',
             'activationRoute' => 'barang.aktivasi',

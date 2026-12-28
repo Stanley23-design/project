@@ -140,7 +140,7 @@
                 <small>
                     Pembayaran Kantor {{ $formatMoney($salesDetails['office_cash_transfer'] ?? 0) }}
                     · Sales {{ $formatMoney($salesDetails['route_cash_transfer'] ?? 0) }}
-                    · Kredit → Transfer {{ $formatMoney($salesDetails['credit_transfer_settlements'] ?? 0) }}
+                    @if(!empty($salesDetails['credit_transfer_settlements'])) · Kredit → Transfer {{ $formatMoney($salesDetails['credit_transfer_settlements']) }} @endif
                 </small>
             </div>
         </div>
@@ -310,7 +310,7 @@
                 <div class="card-header bg-dark text-white fw-semibold">Perhitungan Fresh Money</div>
                 <div class="card-body">
                     <div class="closing-calc-row text-success"><span>Penjualan Cash</span><strong>+ {{ $formatMoney($freshMoneySales) }}</strong></div>
-                    <div class="closing-calc-row text-success"><span>Pembayaran Piutang</span><strong>+ {{ $formatMoney($summary['receivable_payments']) }}</strong></div>
+                    <div class="closing-calc-row text-success"><span>Pembayaran Piutang (Cash)</span><strong>+ {{ $formatMoney($details['receivable_cash_for_fresh_money'] ?? $summary['receivable_payments']) }}</strong></div>
                     <div class="closing-calc-row text-success"><span>Kekurangan / Beban Sales</span><strong>+ {{ $formatMoney($summary['sales_expenses']) }}</strong></div>
                     <div class="closing-calc-row small text-muted"><span>Fresh Money Bank (terpisah dari kas)</span><strong>{{ $formatMoney($freshMoneyBank) }}</strong></div>
                     <div class="closing-calc-row fw-bold border-top pt-2 mt-2"><span>Total Uang Masuk</span><strong>{{ $formatMoney($summary['total_inflow']) }}</strong></div>
