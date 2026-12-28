@@ -343,7 +343,7 @@
                 <div class="card-body text-center">
                     <span class="d-block small fw-semibold text-muted text-uppercase">Grand fresh money</span>
                     <strong class="d-block fs-3 text-primary">{{ $formatMoney($grandFreshMoney) }}</strong>
-                    <small class="text-muted">Akumulasi closing tersimpan sampai tanggal terpilih</small>
+                    <small class="text-muted">Akumulasi closing tersimpan sampai tanggal terpilih (Fresh Money + Fresh Money Bank)</small>
                 </div>
             </div>
             <div class="alert alert-secondary mt-3 mb-0">

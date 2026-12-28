@@ -182,7 +182,7 @@ class DailyClosingController extends Controller
     {
         return (int) DailyClosing::query()
             ->where('closing_date', '<', CarbonImmutable::parse($date)->addDay()->toDateString())
-            ->sum('fresh_money');
+            ->sum(DB::raw('COALESCE(fresh_money, 0) + COALESCE(fresh_money_bank, 0)'));
     }
 
     private function today(): string

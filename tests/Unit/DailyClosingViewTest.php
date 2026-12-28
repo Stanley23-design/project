@@ -31,7 +31,7 @@ it('shows the dashboard cumulative Fresh Money total in closing summary', functi
 
     expect($controller)
         ->toContain("where('closing_date', '<', CarbonImmutable::parse(\$date)->addDay()->toDateString())")
-        ->toContain("->sum('fresh_money')")
+        ->toContain("COALESCE(fresh_money, 0) + COALESCE(fresh_money_bank, 0)")
         ->toContain("'grandFreshMoney'");
 
     expect($view)

@@ -62,3 +62,21 @@ it('includes prior saved closings but excludes the next day from cumulative fres
     $this->actingAs($user)->get(route('daily_closing.index', ['date' => '2026-10-09']))
         ->assertOk()->assertViewHas('grandFreshMoney', 300);
 });
+
+it('includes saved bank and cash fresh money through the selected date', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $closings = [];
+    foreach ([['2026-10-08', 100, 50], ['2026-10-09', 200, -30], ['2026-10-10', 900, 1000]] as [$date, $cash, $bank]) {
+        $closings[] = DailyClosing::create([
+            'closing_date' => $date, 'period_start' => $date.' 00:00:00',
+            'period_end' => $date.' 23:59:59', 'fresh_money' => $cash, 'fresh_money_bank' => $bank,
+            'closed_by' => $user->id, 'closed_by_name' => $user->name, 'closed_at' => $date.' 23:59:59',
+        ]);
+    }
+    $this->actingAs($user)->get(route('daily_closing.index', ['date' => '2026-10-09']))
+        ->assertOk()->assertViewHas('grandFreshMoney', 320);
+    $this->get(route('daily_closing.show', $closings[1]))
+        ->assertOk()->assertViewHas('grandFreshMoney', 320);
+    $this->get(route('daily_closing.index', ['date' => '2026-10-07']))
+        ->assertOk()->assertViewHas('grandFreshMoney', 0);
+});
