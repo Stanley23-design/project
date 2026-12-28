@@ -8,6 +8,7 @@ use App\Models\PenjualanKantor;
 use App\Models\PenjualanSalesItem;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -29,18 +30,20 @@ class DashboardController extends Controller
 
         [$periodStart, $periodEnd, $periodLabel] = $this->periodRange($period, $anchorDate);
 
-        $previousBalance = (int) DailyClosing::query()->where('closing_date', '<', $periodStart->toDateString())->sum('fresh_money');
+        $previousBalance = (int) DailyClosing::query()->where('closing_date', '<', $periodStart->toDateString())
+            ->sum(DB::raw('COALESCE(fresh_money, 0) + COALESCE(fresh_money_bank, 0)'));
         $closingsQuery = DailyClosing::query();
         \App\Queries\ReportDateRange::apply($closingsQuery, 'closing_date', $periodStart->toDateString(), $periodEnd->toDateString(), true);
         $closings = $closingsQuery->orderBy('closing_date')->get([
-            'id', 'closing_date', 'fresh_money', 'total_inflow', 'total_outflow', 'closed_by_name', 'closed_at',
+            'id', 'closing_date', 'fresh_money', 'fresh_money_bank', 'total_inflow', 'total_outflow', 'closed_by_name', 'closed_at',
         ]);
 
         $runningFreshMoney = $previousBalance;
         $chartRows = [];
 
         foreach ($closings as $closing) {
-            $runningFreshMoney += (int) $closing->fresh_money;
+            $dailyFreshMoney = (int) $closing->fresh_money + (int) $closing->fresh_money_bank;
+            $runningFreshMoney += $dailyFreshMoney;
             $closingDate = CarbonImmutable::parse($closing->closing_date)->startOfDay();
 
             if ($closingDate->betweenIncluded($periodStart, $periodEnd)) {
@@ -51,7 +54,7 @@ class DashboardController extends Controller
                     'full_label' => $closingDate->translatedFormat('d F Y'),
                     'inflow' => (int) $closing->total_inflow,
                     'outflow' => (int) $closing->total_outflow,
-                    'fresh_money' => (int) $closing->fresh_money,
+                    'fresh_money' => $dailyFreshMoney,
                     'cumulative' => $runningFreshMoney,
                     'closed_by' => $closing->closed_by_name,
                     'closed_at' => $closing->closed_at?->timezone(config('closing.timezone', 'Asia/Makassar'))->format('d/m/Y H:i'),

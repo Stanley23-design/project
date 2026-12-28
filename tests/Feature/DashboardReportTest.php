@@ -10,6 +10,28 @@ use App\Models\User;
 use App\Models\Wilayah;
 use Illuminate\Support\Facades\DB;
 
+it('plots cumulative saved cash and bank balances and carries the balance across days without closing', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    foreach ([['2026-09-30', 100000000, 50000000], ['2026-10-03', 200000000, -30000000], ['2026-10-05', -100000000, 40000000]] as [$date, $cash, $bank]) {
+        DailyClosing::create(['closing_date' => $date, 'period_start' => $date.' 00:00:00',
+            'period_end' => $date.' 23:59:59', 'fresh_money' => $cash, 'fresh_money_bank' => $bank,
+            'closed_by_name' => 'Tester', 'closed_at' => $date.' 23:59:59']);
+    }
+    $response = $this->actingAs($user)->get(route('dashboard', ['date' => '2026-10-09', 'period' => 'month']))->assertOk();
+    $points = collect($response->viewData('chartPoints'))->keyBy('date');
+    expect($points['2026-10-02']['cumulative'])->toBe(150000000)
+        ->and($points['2026-10-03']['cumulative'])->toBe(320000000)
+        ->and($points['2026-10-04']['cumulative'])->toBe(320000000)
+        ->and($points['2026-10-04']['has_closing'])->toBeFalse()
+        ->and($points['2026-10-05']['cumulative'])->toBe(260000000);
+    preg_match_all('/<circle\s+[^>]*cy="([^"]+)"[^>]*data-tooltip-total="Rp 320\.000\.000,-"/s', $response->getContent(), $matches);
+    expect($matches[1])->toHaveCount(2)->and($matches[1][0])->toBe($matches[1][1]);
+    preg_match('/<circle\s+[^>]*cy="([^"]+)"[^>]*data-tooltip-total="Rp 260\.000\.000,-"/s', $response->getContent(), $lowerPoint);
+    expect($lowerPoint[1])->not->toBe($matches[1][0]);
+    $this->get(route('daily_closing.index', ['date' => '2026-10-03']))
+        ->assertOk()->assertViewHas('grandFreshMoney', 320000000);
+});
+
 it('summarizes popularity in SQL and loads only chart window closing columns', function () {
     $user = User::factory()->create(['is_admin' => true]);
     $wilayah = Wilayah::create(['nama_wilayah' => 'Dashboard region']);

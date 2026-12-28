@@ -5,11 +5,11 @@
     $periodOptions = ['week' => 'Minggu', 'month' => 'Bulan', 'year' => 'Tahun'];
     $rows = collect($chartRows);
     $pointsSource = collect($chartPoints);
-    $values = $pointsSource->pluck('fresh_money')->push(0);
+    $values = $pointsSource->pluck('cumulative')->push(0);
     $minValue = (int) $values->min();
     $maxValue = (int) $values->max();
 
-    $axisStep = 75000000;
+    $axisStep = max(75000000, (int) ceil(($maxValue - $minValue) / (6 * 75000000)) * 75000000);
     $axisMax = max($axisStep, (int) ceil($maxValue / $axisStep) * $axisStep);
     $axisMin = min(-$axisStep, (int) floor($minValue / $axisStep) * $axisStep);
     $range = max(1, $axisMax - $axisMin);
@@ -28,7 +28,7 @@
     $zeroY = $toY(0);
     $points = $pointsSource->values()->map(function ($row, $index) use ($leftPad, $plotWidth, $pointCount, $toY) {
         $x = $pointCount === 1 ? $leftPad + ($plotWidth / 2) : $leftPad + (($plotWidth / ($pointCount - 1)) * $index);
-        $chartValue = (int) ($row['fresh_money'] ?? 0);
+        $chartValue = (int) ($row['cumulative'] ?? 0);
         $y = $toY($chartValue);
 
         return ['x' => round($x, 2), 'y' => round($y, 2), 'chart_value' => $chartValue, 'row' => $row];
@@ -61,10 +61,10 @@
         <div class="card-header dashboard-chart-header">
             <div class="dashboard-chart-heading">
                 <div class="dashboard-chart-copy">
-                    <span class="dashboard-chart-kicker">Fresh Money</span>
+                    <span class="dashboard-chart-kicker">Grand Fresh Money</span>
                     <h5 class="dashboard-chart-title">Grafik Summary</h5>
                     <small class="dashboard-chart-subtitle">
-                        {{ $periodOptions[$period] }}: {{ $periodLabel }} · 1 titik = 1 hari · nilai minus berada di bawah 0
+                        {{ $periodOptions[$period] }}: {{ $periodLabel }} · Akumulasi Fresh Money + Bank · 1 titik = 1 hari
                     </small>
                 </div>
                 <form method="GET" action="{{ route('dashboard') }}" class="dashboard-filter" aria-label="Filter grafik summary">
@@ -83,7 +83,7 @@
 
         <div class="card-body dashboard-chart-body">
             <div class="fresh-chart-frame">
-                <svg class="fresh-chart" viewBox="0 0 {{ $svgWidth }} {{ $svgHeight }}" data-axis-layout="spaced" role="img" aria-label="Grafik Fresh Money berjalan">
+                <svg class="fresh-chart" viewBox="0 0 {{ $svgWidth }} {{ $svgHeight }}" data-axis-layout="spaced" role="img" aria-label="Grafik Grand Fresh Money berjalan">
                     @foreach($gridValues as $gridValue)
                         @php $gridY = $toY($gridValue); @endphp
                         <line x1="{{ $leftPad }}" y1="{{ $gridY }}" x2="{{ $svgWidth - $rightPad }}" y2="{{ $gridY }}" class="grid-line" />
@@ -107,8 +107,8 @@
                         >
                             <title>
                                 {{ $point['row']['full_label'] }}
-                                | Fresh Money Hari Ini {{ $formatMoney($point['row']['fresh_money']) }}
-                                | Fresh Money Total {{ $formatMoney($point['row']['cumulative']) }}
+                                | Perubahan Fresh Money + Bank {{ $formatMoney($point['row']['fresh_money']) }}
+                                | Grand Fresh Money {{ $formatMoney($point['row']['cumulative']) }}
                                 | {{ !empty($point['row']['has_closing']) ? 'Ada closing' : 'Tidak ada closing, saldo dibawa dari hari sebelumnya' }}
                             </title>
                         </circle>
@@ -779,8 +779,8 @@
         const showTooltip = (point, event = null) => {
             tooltip.innerHTML = `
                 <strong>${point.dataset.tooltipDate}</strong>
-                <span>Fresh Money Hari Ini: ${point.dataset.tooltipDaily}</span>
-                <span class="tooltip-total">Fresh Money Total: ${point.dataset.tooltipTotal}</span>
+                <span>Perubahan Fresh Money + Bank: ${point.dataset.tooltipDaily}</span>
+                <span class="tooltip-total">Grand Fresh Money: ${point.dataset.tooltipTotal}</span>
                 <span>${point.dataset.tooltipStatus}</span>
             `;
             tooltip.classList.add('is-visible');
