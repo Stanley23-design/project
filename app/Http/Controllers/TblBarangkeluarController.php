@@ -36,6 +36,7 @@ class TblBarangkeluarController extends Controller
         $perPage = (int) ($filters['per_page'] ?? 10);
 
         $barangKeluar = TblBarangkeluar::with('wilayah')
+            ->where('is_active', true)
             ->when($search, function ($query) use ($search) {
                 $query->where(function ($nested) use ($search) {
                     $nested->where('KD_NOTA_K', 'like', "%{$search}%")
@@ -77,6 +78,39 @@ class TblBarangkeluarController extends Controller
 
         return view('tbl-barangkeluar.rekap', compact('barangKeluar', 'search', 'wilayahs'))
             ->with($filters);
+    }
+
+    public function inactive(Request $request)
+    {
+        $filters = $request->validate(['q' => 'nullable|string|max:100', 'selected_id' => 'nullable|integer|min:1', 'format' => 'nullable|in:options']);
+        $query = TblBarangkeluar::where('is_active', false);
+        if (($filters['format'] ?? null) === 'options') {
+            return \App\Queries\SelectOptions::respond($request, $query, 'KD_NOTA_K', ['id', 'KD_NOTA_K']);
+        }
+
+        return view('components.inactive-master-rows', [
+            'records' => $query->when($filters['selected_id'] ?? null, fn ($q, $id) => $q->whereKey($id))
+                ->when($filters['q'] ?? null, fn ($q, $term) => $q->where('KD_NOTA_K', 'like', '%'.$term.'%'))
+                ->latest('id')->simplePaginate(10, ['id', 'KD_NOTA_K'])->withQueryString(),
+            'nameColumn' => 'KD_NOTA_K', 'nameHeading' => 'Kode Barang Keluar', 'activationRoute' => 'tbl_barangkeluar.aktivasi',
+        ]);
+    }
+
+    public function updateActivation(Request $request, int $id)
+    {
+        $validated = $request->validate(['is_active' => 'required|boolean', 'from_inactive' => 'sometimes|boolean']);
+        $active = (bool) $validated['is_active'];
+        DB::transaction(function () use ($id, $active) {
+            $record = TblBarangkeluar::query()->lockForUpdate()->findOrFail($id);
+            if (! $active && (int) $record->CLOSING !== TblBarangkeluar::STATUS_SUDAH_CLOSING) {
+                throw ValidationException::withMessages(['is_active' => 'Hanya barang keluar yang sudah closing dapat dinonaktifkan.']);
+            }
+            $record->is_active = $active;
+            $record->save();
+        }, 3);
+
+        return redirect()->route('tbl_barangkeluar.index', $request->boolean('from_inactive') ? ['show_nonaktif' => 1] : [])
+            ->with('success', $active ? 'Barang keluar berhasil diaktifkan kembali.' : 'Barang keluar berhasil dinonaktifkan.');
     }
 
     public function create()

@@ -74,7 +74,9 @@ it('keeps a cash purchase out of status utang while its nota detail remains prin
         ->assertSee('Barang Nota Cash')
         ->assertSee('Cetak Nota')
         ->assertSee('Pembayaran Cash diterima langsung')
-        ->assertSee('@page { size: A4 portrait;', false);
+        ->assertSee('@page { size: 210mm 330mm;', false)
+        ->assertSee('font-family: Arial, Helvetica, sans-serif !important', false)
+        ->assertSee('th, td { font-size: 13px !important;', false);
 });
 
 it('keeps a cash office sale out of status piutang while its nota detail remains available', function () {
@@ -292,7 +294,9 @@ it('prints selected piutang and utang notes in separate landscape recap tables',
         ->assertDontSee($payable->source_code)
         ->assertSee('08-08-2026')
         ->assertSee('12-08-2026')
-        ->assertSee('@page { size: A4 landscape;', false);
+        ->assertSee('@page { size: 210mm 330mm;', false)
+        ->assertSee('font-family: Arial, Helvetica, sans-serif !important', false)
+        ->assertSee('font-size: 13px !important;', false);
 
     $this->actingAs($user)
         ->get(route('pelunasan.print', [

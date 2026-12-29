@@ -78,7 +78,7 @@ it('loads and replaces existing costs for a barang keluar record', function () {
         ->and($record->operationalExpenseEntries()->first()->amount_delta)->toBe(150000);
 });
 
-it('lists belum closing deliveries before sudah closing deliveries in the input dropdown', function () {
+it('lists only belum closing deliveries in the input dropdown', function () {
     $user = User::factory()->create();
     $closedNewer = makeBiayaOperasionalRoute($user, [
         'NO_NOTA_K' => 11,
@@ -109,9 +109,27 @@ it('lists belum closing deliveries before sudah closing deliveries in the input 
         ->assertSeeInOrder([
             $openNewer->KD_NOTA_K,
             $openOlder->KD_NOTA_K,
-            $closedNewer->KD_NOTA_K,
-            $closedOlder->KD_NOTA_K,
-        ]);
+        ])
+        ->assertDontSee($closedNewer->KD_NOTA_K)
+        ->assertDontSee($closedOlder->KD_NOTA_K);
+});
+
+it('blocks input and saving after barang keluar is closed without changing existing costs', function () {
+    $user = User::factory()->create();
+    $record = makeBiayaOperasionalRoute($user, [
+        'BIAYA_OPERASIONAL' => [['komponen' => 'Solar lama', 'harga' => 50000]],
+    ]);
+    $this->actingAs($user)->get(route('biaya_operasional.create', ['barang_keluar_id' => $record->id]))->assertOk();
+    $record->update(['CLOSING' => TblBarangkeluar::STATUS_SUDAH_CLOSING]);
+    $this->get(route('biaya_operasional.create', ['barang_keluar_id' => $record->id]))
+        ->assertRedirect(route('biaya_operasional.create'))->assertSessionHasErrors('barang_keluar_id');
+    $this->post(route('biaya_operasional.store'), [
+        'barang_keluar_id' => $record->id,
+        'items' => [['komponen' => 'Tidak boleh disimpan', 'harga' => 100000]],
+    ])->assertSessionHasErrors('barang_keluar_id');
+    expect($record->fresh()->BIAYA_OPERASIONAL)->toBe([['komponen' => 'Solar lama', 'harga' => 50000]])
+        ->and($record->operationalExpenseEntries()->count())->toBe(0);
+    $this->get(route('biaya_operasional.show', $record))->assertOk()->assertSee('Solar lama');
 });
 
 it('recaps only barang keluar records that have operational costs', function () {

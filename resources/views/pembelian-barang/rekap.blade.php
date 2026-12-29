@@ -88,6 +88,7 @@
                         <option value="batal" @selected(($status ?? '') === 'batal')>Dibatalkan</option>
                         <option value="lunas" @selected(($status ?? '') === 'lunas')>Lunas</option>
                         <option value="belum_lunas" @selected(($status ?? '') === 'belum_lunas')>Belum Lunas</option>
+                        <option value="sebagian" @selected(($status ?? '') === 'sebagian')>Sebagian</option>
                     </select>
                 </div>
                 <div class="col-md-2">

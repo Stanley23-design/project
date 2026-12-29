@@ -28,9 +28,14 @@
         <div>
             <h2 class="fw-bold text-primary mb-0">List Barang Keluar</h2>
         </div>
-        <a href="{{ route('tbl_barangkeluar.create') }}" class="btn btn-success">+ Tambah Data</a>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#inactiveMasterModal">Barang Keluar Nonaktif</button>
+            <a href="{{ route('tbl_barangkeluar.create') }}" class="btn btn-success">+ Tambah Data</a>
+        </div>
     </div>
 
+    @if(isset($errors) && $errors->has('is_active')) <div class="alert alert-danger">{{ $errors->first('is_active') }}</div> @endif
+    @if(session('success')) <div class="alert alert-success">{{ session('success') }}</div> @endif
     <form method="GET" action="{{ route('tbl_barangkeluar.index') }}" class="card shadow-sm border-0 mb-3 rekap-filter">
         <div class="card-body">
             <div class="row g-2 align-items-end">
@@ -107,6 +112,14 @@
                                 <td><span class="badge {{ $statusClosing[1] }}">{{ $statusClosing[0] }}</span></td>
                                 <td>
                                     <a href="{{ route('tbl_barangkeluar.detail', $record->id) }}" class="btn btn-sm btn-outline-primary">Details</a>
+                                    @if(auth()->user()->isAdmin() && (int) $record->CLOSING === \App\Models\TblBarangkeluar::STATUS_SUDAH_CLOSING)
+                                        <form action="{{ route('tbl_barangkeluar.aktivasi', $record->id) }}" method="POST" class="mt-1" onsubmit="return confirm('Nonaktifkan barang keluar ini? Riwayat transaksi tetap tersimpan.')">
+                                            @csrf
+                                            @method('PATCH')
+                                            <input type="hidden" name="is_active" value="0">
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary">Nonaktifkan</button>
+                                        </form>
+                                    @endif
                                 </td>
                             </tr>
                         @empty
@@ -137,9 +150,7 @@
     </div>
 </div>
 
-<link href="{{ asset('vendor/select2/css/select2.min.css') }}" rel="stylesheet">
-<script src="{{ asset('vendor/jquery/jquery-3.7.1.min.js') }}"></script>
-<script src="{{ asset('vendor/select2/js/select2.min.js') }}"></script>
+<x-inactive-master-modal title="Barang Keluar Nonaktif" :endpoint="route('tbl_barangkeluar.inactive')" />
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         if (window.jQuery && jQuery.fn.select2) {

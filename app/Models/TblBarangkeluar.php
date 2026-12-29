@@ -39,6 +39,7 @@ class TblBarangkeluar extends Model
     ];
 
     protected $casts = [
+        'is_active' => 'boolean',
         'NO_NOTA_K' => 'integer',
         'CLOSING' => 'integer',
         'INFO_BARANGKELUAR' => 'array',

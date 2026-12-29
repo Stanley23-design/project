@@ -138,6 +138,8 @@ Route::middleware(['auth', 'page.access'])->group(function () {
         Route::get('/create', [TblBarangkeluarController::class, 'create'])->name('create');
         Route::post('/store', [TblBarangkeluarController::class, 'store'])->name('store');
         Route::get('/search-barang', [TblBarangkeluarController::class, 'searchBarang'])->name('searchBarang');
+        Route::get('/nonaktif', [TblBarangkeluarController::class, 'inactive'])->name('inactive');
+        Route::patch('/{id}/aktivasi', [TblBarangkeluarController::class, 'updateActivation'])->middleware('admin.only')->name('aktivasi');
         Route::get('/{id}/edit', [TblBarangkeluarController::class, 'edit'])->middleware('edit.access:barang_keluar_rekap')->name('edit');
         Route::put('/{id}', [TblBarangkeluarController::class, 'update'])->middleware('edit.access:barang_keluar_rekap')->name('update');
         Route::get('/{id}', [TblBarangkeluarController::class, 'detail'])->name('detail');

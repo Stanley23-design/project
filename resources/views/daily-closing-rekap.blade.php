@@ -33,8 +33,8 @@
 
     <div class="card shadow border-0">
         <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table table-hover table-bordered align-middle mb-0">
+            <div class="table-responsive closing-recap-scroll">
+                <table class="table table-hover table-bordered align-middle mb-0 closing-recap-table">
                     <thead class="table-dark">
                         <tr class="text-center">
                             <th>Tanggal</th><th>Beli Cash</th><th>Beli Kredit/Giro</th><th>Jual Cash</th><th>Jual Kredit/Giro</th>
@@ -79,6 +79,20 @@
 </div>
 
 <style>
+@media screen {
+    body > .flex.h-screen > .flex.flex-col.flex-1 { min-width: 0; }
+    main { min-width: 0; }
+    .closing-recap-scroll { max-width: 100%; overflow-x: auto; }
+    .closing-recap-table { width: 100%; min-width: 840px; table-layout: fixed; }
+    .table.closing-recap-table > :not(caption) > * > * {
+        padding: .4rem .2rem;
+        font-size: clamp(10px, .8vw, 12px) !important;
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+    }
+    .closing-recap-table .text-nowrap { white-space: normal !important; overflow-wrap: anywhere; }
+    .closing-recap-table .btn { padding: .25rem .3rem; font-size: .7rem; }
+}
 @media print {
     .print-hidden, nav, header, aside, .btn { display: none !important; }
     main { padding: 0 !important; overflow: visible !important; }

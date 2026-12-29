@@ -26,7 +26,7 @@
 
     @media screen {
         table.table.sales-recap-table > :not(caption) > * > * {
-            font-size: .875rem !important;
+            font-size: 1rem !important;
         }
     }
 
@@ -164,6 +164,7 @@
                         <option value="batal" {{ ($filters['status'] ?? '') === 'batal' ? 'selected' : '' }}>Dibatalkan</option>
                         <option value="lunas" {{ ($filters['status'] ?? '') === 'lunas' ? 'selected' : '' }}>Lunas</option>
                         <option value="belum_lunas" {{ ($filters['status'] ?? '') === 'belum_lunas' ? 'selected' : '' }}>Belum Lunas</option>
+                        <option value="sebagian" {{ ($filters['status'] ?? '') === 'sebagian' ? 'selected' : '' }}>Sebagian</option>
                     </select>
                 </div>
                 <div class="col-md-2">

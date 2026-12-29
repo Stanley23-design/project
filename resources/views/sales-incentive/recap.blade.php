@@ -84,5 +84,6 @@
 </div>
 
 <style>@media print { .print-hidden, nav, header, aside { display:none!important; } main { padding:0!important; overflow:visible!important; } .card { box-shadow:none!important; } }</style>
+@include('print-f4')
 
 </x-app-layout>

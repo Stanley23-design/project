@@ -270,7 +270,7 @@ class PenjualanKantorController extends Controller
             'to_date' => 'nullable|date|after_or_equal:from_date',
             'outlet' => 'nullable|string|max:100',
             'outlet_id' => 'nullable|integer|exists:outlets,id',
-            'status' => 'nullable|in:batal,lunas,belum_lunas',
+            'status' => 'nullable|in:batal,lunas,belum_lunas,sebagian',
             'per_page' => 'nullable|integer|in:5,10,25,50',
         ]);
 
@@ -316,6 +316,9 @@ class PenjualanKantorController extends Controller
                     $ledger->where('sts_lunas', false);
                 }
             });
+            if ($filters['status'] === 'sebagian') {
+                $query->whereHas('financialBalance', fn ($balance) => $balance->where('status', \App\Models\FinancialBalance::STATUS_PARTIAL));
+            }
         }
 
         $penjualan = $query->orderBy('id', 'desc')

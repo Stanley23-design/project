@@ -284,7 +284,7 @@ class PembelianBarangController extends Controller
             'to_date' => 'nullable|date|after_or_equal:from_date',
             'distributor' => 'nullable|string|max:100',
             'distributor_id' => 'nullable|integer|exists:distributors,id',
-            'status' => 'nullable|in:batal,lunas,belum_lunas',
+            'status' => 'nullable|in:batal,lunas,belum_lunas,sebagian',
             'per_page' => 'nullable|integer|in:5,10,25,50',
         ]);
 
@@ -340,6 +340,9 @@ class PembelianBarangController extends Controller
                     $ledger->where('sts_lunas', false);
                 }
             });
+            if ($filters['status'] === 'sebagian') {
+                $query->whereHas('financialBalance', fn ($balance) => $balance->where('status', FinancialBalance::STATUS_PARTIAL));
+            }
         }
 
         $pembelian = $query->orderByDesc('id')

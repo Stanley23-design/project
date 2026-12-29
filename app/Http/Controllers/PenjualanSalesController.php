@@ -732,7 +732,7 @@ class PenjualanSalesController extends Controller
             'barang_keluar_id' => 'nullable|integer|exists:tbl_barangkeluar,id',
             'outlet_id' => 'nullable|integer|exists:outlets,id',
             'jenis_pembayaran_id' => 'nullable|integer|exists:jenis_pembayarans,id',
-            'status' => 'nullable|in:aktif,batal,lunas,belum_lunas',
+            'status' => 'nullable|in:aktif,batal,lunas,belum_lunas,sebagian',
             'from_date' => 'nullable|date',
             'to_date' => 'nullable|date|after_or_equal:from_date',
             'per_page' => 'nullable|integer|in:5,10,25,50',
@@ -785,6 +785,7 @@ class PenjualanSalesController extends Controller
                     'batal' => $query->where('sts_batal', true),
                     'lunas' => $query->where('sts_batal', false)->where('sts_lunas', true),
                     'belum_lunas' => $query->where('sts_batal', false)->where('sts_lunas', false),
+                    'sebagian' => $query->where('sts_batal', false)->whereHas('financialBalance', fn ($balance) => $balance->where('status', \App\Models\FinancialBalance::STATUS_PARTIAL)),
                 };
             });
 

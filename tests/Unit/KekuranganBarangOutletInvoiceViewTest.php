@@ -38,5 +38,6 @@ it('renders outlet process details as an invoice with saved item totals', functi
         ->toContain('DUS')
         ->toContain('Rp 6.250,-')
         ->toContain('Rp 12.500,-')
-        ->toContain('@page { size: A4 portrait;');
+        ->toContain('@page { size: 210mm 330mm;')
+        ->toContain('font-family: Arial, Helvetica, sans-serif !important');
 });

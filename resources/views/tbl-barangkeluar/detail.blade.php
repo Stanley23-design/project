@@ -111,7 +111,7 @@
                         </form>
                     @endif
 
-                    @if((int) $record->CLOSING !== \App\Models\TblBarangkeluar::STATUS_DIBATALKAN)
+                    @if((int) $record->CLOSING === \App\Models\TblBarangkeluar::STATUS_BELUM_CLOSING)
                         <form action="{{ route('tbl_barangkeluar.batalkan', $record->id) }}" method="POST" onsubmit="return confirm('Batalkan transaksi dan kembalikan stok yang terkait?')">
                             @csrf
                             <button type="submit" class="btn btn-danger w-100">Batalkan Transaksi</button>

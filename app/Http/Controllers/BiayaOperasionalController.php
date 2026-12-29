@@ -103,8 +103,7 @@ class BiayaOperasionalController extends Controller
 
         $routes = TblBarangkeluar::query()
             ->with(['sales', 'wilayah'])
-            ->where('CLOSING', '!=', TblBarangkeluar::STATUS_DIBATALKAN)
-            ->orderBy('CLOSING')
+            ->where('CLOSING', TblBarangkeluar::STATUS_BELUM_CLOSING)
             ->orderByDesc('TGL_TRANSAKSI')
             ->orderByDesc('id')
             ->get();
@@ -113,6 +112,10 @@ class BiayaOperasionalController extends Controller
         if (isset($validated['barang_keluar_id'])) {
             $selectedRoute = TblBarangkeluar::with(['sales', 'supir', 'helper', 'wilayah'])
                 ->findOrFail($validated['barang_keluar_id']);
+            if ((int) $selectedRoute->CLOSING !== TblBarangkeluar::STATUS_BELUM_CLOSING) {
+                return redirect()->route('biaya_operasional.create')
+                    ->withErrors(['barang_keluar_id' => 'Biaya operasional hanya dapat diinput untuk Barang Keluar yang belum closing.']);
+            }
         }
 
         return view('biaya-operasional.create', compact('routes', 'selectedRoute'));
@@ -135,6 +138,11 @@ class BiayaOperasionalController extends Controller
             if ((int) $record->CLOSING === TblBarangkeluar::STATUS_DIBATALKAN) {
                 throw ValidationException::withMessages([
                     'barang_keluar_id' => 'Biaya operasional tidak dapat diubah karena Barang Keluar sudah dibatalkan.',
+                ]);
+            }
+            if ((int) $record->CLOSING !== TblBarangkeluar::STATUS_BELUM_CLOSING) {
+                throw ValidationException::withMessages([
+                    'barang_keluar_id' => 'Biaya operasional hanya dapat diinput untuk Barang Keluar yang belum closing.',
                 ]);
             }
 

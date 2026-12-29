@@ -9,7 +9,7 @@
         \App\Models\TblBarangkeluar::STATUS_DIBATALKAN => 'Dibatalkan',
     ];
     $canEdit = $selectedRoute
-        && (int) $selectedRoute->CLOSING !== \App\Models\TblBarangkeluar::STATUS_DIBATALKAN;
+        && (int) $selectedRoute->CLOSING === \App\Models\TblBarangkeluar::STATUS_BELUM_CLOSING;
 @endphp
 
 <div class="container py-5">

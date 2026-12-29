@@ -119,7 +119,7 @@
     }
 
     @media print {
-        @page { size: A4 portrait; margin: 10mm; }
+        @page { size: 210mm 330mm; margin: 8mm; }
 
         body { background: #fff !important; }
         nav, header, aside, .nota-actions { display: none !important; }
