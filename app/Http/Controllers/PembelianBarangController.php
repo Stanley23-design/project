@@ -434,6 +434,8 @@ class PembelianBarangController extends Controller
             'distributor',
             'tblBelibarang.jenisPembayaran',
             'tblBelibarang.user',
+            'financialBalance.pelunasans',
+            'financialBalance.giroHolds.payments',
         ]);
 
         return view('pembelian-barang.cetak', compact('pembelianBarang'));

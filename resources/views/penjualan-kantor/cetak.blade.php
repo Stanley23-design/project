@@ -87,6 +87,7 @@
         .print-toolbar button.secondary { color: #000 !important; background-color: #fff !important; }
     </style>
     @include('print-monochrome')
+    @include('print-invoice-compact')
 </head>
 <body>
 @php
@@ -143,6 +144,10 @@
             <span class="info-value">Tanggal: {{ $penjualanKantor->tanggal_penjualan?->format('d/m/Y H:i') ?? '-' }}</span>
             <span class="info-muted">Admin: {{ $pembayaran?->nama_user ?? '-' }}</span>
             <span class="info-muted">Status Outlet: {{ $penjualanKantor->outlet?->statusOutlet?->nama_status_outlet ?? '-' }}</span>
+            <span class="info-muted">Metode: {{ $paymentName }}</span>
+            <span class="info-muted">Status: {{ $status }}</span>
+            @if($pembayaran?->tgl_cairkredit)<span class="info-muted">Jatuh Tempo Kredit: {{ $pembayaran->tgl_cairkredit->format('d/m/Y') }}</span>@endif
+            @if($pembayaran?->tgl_cairgiro)<span class="info-muted">Jatuh Tempo Giro: {{ $pembayaran->tgl_cairgiro->format('d/m/Y') }}</span>@endif
         </div>
     </section>
 
@@ -150,13 +155,8 @@
         <h2 class="section-title">Detail Barang</h2>
         <table>
             <colgroup>
-                <col style="width: 5%">
-                <col style="width: 29%">
-                <col style="width: 9%">
-                <col style="width: 10%">
-                <col style="width: 15%">
-                <col style="width: 17%">
-                <col style="width: 15%">
+                <col style="width: 4%"><col style="width: 23%"><col style="width: 6%"><col style="width: 8%">
+                <col style="width: 15%"><col style="width: 14%"><col style="width: 12%"><col style="width: 18%">
             </colgroup>
             <thead>
                 <tr>
@@ -165,22 +165,15 @@
                     <th class="text-center">QTY</th>
                     <th class="text-center">Jenis</th>
                     <th class="text-right">Harga Jual</th>
-                    <th>Diskon</th>
+                    <th class="text-right">Diskon Rp</th>
+                    <th class="text-center">Diskon %</th>
                     <th class="text-right">Total</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($items as $index => $item)
                     @php
-                        $discountParts = [];
-                        if ((int) ($item['disc_rp'] ?? 0) > 0) {
-                            $discountParts[] = 'Rp '.number_format((int) $item['disc_rp'], 0, ',', '.');
-                        }
-                        foreach (['disc_1', 'disc_2'] as $discKey) {
-                            if ((float) ($item[$discKey] ?? 0) > 0) {
-                                $discountParts[] = rtrim(rtrim(number_format((float) $item[$discKey], 2, '.', ''), '0'), '.').'%';
-                            }
-                        }
+                        $effectiveDiscount = 100 * (1 - (1 - (float) ($item['disc_1'] ?? 0) / 100) * (1 - (float) ($item['disc_2'] ?? 0) / 100));
                     @endphp
                     <tr>
                         <td class="text-center">{{ $index + 1 }}</td>
@@ -188,24 +181,21 @@
                         <td class="text-center">{{ $item['qty'] ?? 0 }}</td>
                         <td class="text-center">{{ (($item['custom_unit_snapshot'] ?? null) === 'custom-v1' ? ($item['nama_satuan'] ?? strtoupper($item['jenis'] ?? '-')) : strtoupper($item['jenis'] ?? '-')) }}</td>
                         <td class="text-right">Rp {{ number_format((int) ($item['harga_jual'] ?? 0), 0, ',', '.') }},-</td>
-                        <td class="discount">{{ $discountParts ? implode(' + ', $discountParts) : '-' }}</td>
+                        <td class="text-right">Rp {{ number_format((int) ($item['disc_rp'] ?? 0), 0, ',', '.') }}</td>
+                        <td class="text-center">{{ rtrim(rtrim(number_format($effectiveDiscount, 4, '.', ''), '0'), '.') }}%</td>
                         <td class="text-right">Rp {{ number_format((int) ($item['total_harga'] ?? 0), 0, ',', '.') }},-</td>
                     </tr>
                     @foreach(($item['bonus'] ?? []) as $bonus)
                         @if((int) ($bonus['qty'] ?? 0) > 0)
                             <tr class="bonus-row">
                                 <td></td>
-                                <td colspan="6"><strong>Bonus item:</strong> {{ $bonus['nama_barang'] ?? '-' }} — {{ $bonus['qty'] ?? 0 }} {{ (($bonus['custom_unit_snapshot'] ?? null) === 'custom-v1' ? ($bonus['nama_satuan'] ?? strtoupper($bonus['jenis'] ?? '-')) : strtoupper($bonus['jenis'] ?? '-')) }}</td>
+                                <td colspan="7"><strong>Bonus item:</strong> {{ $bonus['nama_barang'] ?? '-' }} — {{ $bonus['qty'] ?? 0 }} {{ (($bonus['custom_unit_snapshot'] ?? null) === 'custom-v1' ? ($bonus['nama_satuan'] ?? strtoupper($bonus['jenis'] ?? '-')) : strtoupper($bonus['jenis'] ?? '-')) }}</td>
                             </tr>
                         @endif
                     @endforeach
                 @empty
-                    <tr><td colspan="7" class="text-center">No items recorded.</td></tr>
+                    <tr><td colspan="8" class="text-center">No items recorded.</td></tr>
                 @endforelse
-                <tr class="table-total">
-                    <td colspan="6" class="text-right">Subtotal</td>
-                    <td class="text-right">Rp {{ number_format($subtotal, 0, ',', '.') }},-</td>
-                </tr>
             </tbody>
         </table>
     </section>
@@ -229,22 +219,14 @@
     @endif
 
     <section class="invoice-bottom">
-        <div class="payment-box">
-            <h2 class="section-title">Informasi Pembayaran</h2>
-            <div class="payment-row"><span>Metode</span><strong>{{ $paymentName }}</strong></div>
-            <div class="payment-row"><span>Status</span><strong>{{ $status }}</strong></div>
-            <div class="payment-row"><span>Admin</span><strong>{{ $pembayaran?->nama_user ?? '-' }}</strong></div>
-            @if($pembayaran?->tgl_cairkredit)
-                <div class="payment-row"><span>Jatuh Tempo Kredit</span><strong>{{ $pembayaran->tgl_cairkredit->format('d/m/Y') }}</strong></div>
-            @endif
-            @if($pembayaran?->tgl_cairgiro)
-                <div class="payment-row"><span>Jatuh Tempo Giro</span><strong>{{ $pembayaran->tgl_cairgiro->format('d/m/Y') }}</strong></div>
-            @endif
-        </div>
+        <div class="payment-history"><x-invoice-payment-history :balance="$balance" /></div>
         <div class="totals">
             <div class="total-row"><span>Subtotal</span><strong>Rp {{ number_format($subtotal, 0, ',', '.') }},-</strong></div>
             <div class="total-row"><span>Diskon Potongan</span><strong>Rp {{ number_format($diskonPotongan, 0, ',', '.') }},-</strong></div>
+            <div class="total-row"><span>PPN</span><strong>Rp 0,-</strong></div>
             <div class="total-row grand"><span>Grand Total</span><strong>Rp {{ number_format($grandTotal, 0, ',', '.') }},-</strong></div>
+            @if($balance && $balance->paid_amount > 0)<div class="total-row"><span>Sudah Dibayar</span><strong>- Rp {{ number_format($balance->paid_amount, 0, ',', '.') }},-</strong></div>@endif
+            @if($balance && $balance->deduction_amount > $totalRetur)<div class="total-row"><span>Potong Nota</span><strong>- Rp {{ number_format($balance->deduction_amount - $totalRetur, 0, ',', '.') }},-</strong></div>@endif
             @if($totalRetur > 0)
                 <div class="total-row"><span>Potong Nota Retur</span><strong>- Rp {{ number_format($totalRetur, 0, ',', '.') }},-</strong></div>
             @endif

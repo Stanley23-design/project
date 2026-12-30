@@ -50,7 +50,9 @@ it('wires a single office-sale invoice print view', function () {
         ->and($view)
         ->toContain('Nota Penjualan Kantor')
         ->toContain('Detail Barang')
-        ->toContain('Informasi Pembayaran')
+        ->toContain('Informasi Transaksi')
+        ->toContain('Metode:')
+        ->toContain('Status:')
         ->toContain('Grand Total')
         ->toContain('window.print()');
 });

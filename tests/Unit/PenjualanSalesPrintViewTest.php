@@ -47,7 +47,9 @@ it('wires a single sales invoice print view', function () {
         ->and($view)
         ->toContain('Nota Penjualan Sales')
         ->toContain('Detail Barang')
-        ->toContain('Informasi Pembayaran')
+        ->toContain('Informasi Transaksi')
+        ->toContain('Metode:')
+        ->toContain('Status:')
         ->toContain('Grand Total')
         ->toContain('window.print()');
 });

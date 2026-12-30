@@ -11,6 +11,48 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+it('prints purchase unit discounts in the compact invoice without changing stock', function () {
+    $user = User::factory()->create();
+    $satuan = Satuan::create(['dus' => 1, 'pack' => 6, 'pcs' => 12]);
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Print', 'no_telp' => '08123456789']);
+    $barang = Barang::create(['nama_barang' => 'Barang Print', 'id_satuan' => $satuan->id, 'qtystok' => 10, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 100, 'grand_total' => 1000]);
+    $payload = [
+        'kd_nota_p' => 'PB-PMD/0726-0098', 'distributor_id' => $supplier->id,
+        'jenis_pembayaran_id' => JenisPembayaran::where('nama_jenis', 'Cash')->firstOrFail()->id,
+        'items' => [['barang_id' => $barang->id, 'nama_barang' => $barang->nama_barang, 'qty' => 1, 'jenis' => 'dus', 'harga_beli' => 1000, 'disc_1' => 10, 'disc_2' => 5, 'disc_3' => 2]],
+    ];
+    $this->actingAs($user)->post(route('pembelian_barang.store'), $payload)->assertSessionHasNoErrors();
+    $purchase = PembelianBarang::firstOrFail();
+    $stockBefore = $barang->fresh()->qtystok;
+    $this->get(route('pembelian_barang.print_single', $purchase))->assertOk()
+        ->assertSee('Diskon Rp')->assertSee('Diskon %')->assertSee('16.21%')
+        ->assertDontSee('Informasi Pembayaran')->assertSee('Distributor');
+    expect($barang->fresh()->qtystok)->toBe($stockBefore);
+});
+
+it('prints a dated partial payment and remaining amount on a purchase invoice', function () {
+    $user = User::factory()->create();
+    $satuan = Satuan::create(['dus' => 1, 'pack' => 6, 'pcs' => 12]);
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Partial Print', 'no_telp' => '08123456789']);
+    $barang = Barang::create(['nama_barang' => 'Barang Partial Print', 'id_satuan' => $satuan->id, 'qtystok' => 10, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 100, 'grand_total' => 1000]);
+    $this->actingAs($user)->post(route('pembelian_barang.store'), [
+        'kd_nota_p' => 'PB-PMD/0726-0099', 'distributor_id' => $supplier->id,
+        'jenis_pembayaran_id' => JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id,
+        'hari_cair_kredit' => 30,
+        'items' => [['barang_id' => $barang->id, 'nama_barang' => $barang->nama_barang, 'qty' => 1, 'jenis' => 'dus', 'harga_beli' => 1000]],
+    ])->assertSessionHasNoErrors();
+    $purchase = PembelianBarang::firstOrFail();
+    $balance = $purchase->financialBalance;
+    $this->post(route('pelunasan.store'), [
+        'jenis' => 'utang', 'financial_balance_id' => $balance->id,
+        'tanggal_pelunasan' => '2026-07-30 09:00:00',
+        'metode_pembayaran' => 'transfer', 'total_bayar' => 400,
+    ])->assertSessionHasNoErrors();
+    $this->get(route('pembelian_barang.print_single', $purchase))->assertOk()
+        ->assertSee('Sebagian')->assertSee('Riwayat Pembayaran')->assertSee('30/07/2026 09:00')
+        ->assertSee('Rp 400,-')->assertSee('Rp 600,-');
+});
+
 it('loads imported purchase products and reconciles stock when the product is changed', function () {
     $user = User::factory()->create();
     $satuan = Satuan::create(['dus' => 1, 'pack' => 6, 'pcs' => 12]);

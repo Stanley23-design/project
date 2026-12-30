@@ -23,6 +23,15 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+it('prints compact sales invoice columns and effective percentage discounts', function () {
+    $context = penjualanSalesContext();
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), validPenjualanSalesPayload($context))->assertSessionHasNoErrors();
+    $sale = PenjualanSales::firstOrFail();
+    $this->get(route('penjualan_sales.print_single', $sale))->assertOk()
+        ->assertSee('Diskon Rp')->assertSee('Diskon %')->assertSee('14.5%')
+        ->assertDontSee('Informasi Pembayaran')->assertSee('Sales / Admin');
+});
+
 function penjualanSalesContext(int $routeQuantity = 10): array
 {
     $user = User::factory()->create();
@@ -623,6 +632,9 @@ it('records credit incentive proportionally for every actual pelunasan date', fu
         'metode_pembayaran' => 'transfer',
         'total_bayar' => 1210,
     ])->assertSessionHasNoErrors();
+    $this->get(route('penjualan_sales.print_single', $sale))->assertOk()
+        ->assertSee('Sebagian')->assertSee('Riwayat Pembayaran')->assertSee('20/07/2026 09:00')
+        ->assertSee('Rp 1.210,-')->assertSee('Rp 1.257,-');
     $this->actingAs($context['user'])->post(route('pelunasan.store'), [
         'jenis' => FinancialBalance::TYPE_RECEIVABLE,
         'financial_balance_id' => $balance->id,

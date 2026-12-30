@@ -395,7 +395,8 @@ class PenjualanKantorController extends Controller
             'outlet.statusOutlet',
             'outlet.wilayah',
             'tblPenjualankantor.jenisPembayaran',
-            'financialBalance',
+            'financialBalance.pelunasans',
+            'financialBalance.giroHolds.payments',
             'returBarangs.items',
         ]);
 

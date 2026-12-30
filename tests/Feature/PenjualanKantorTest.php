@@ -624,6 +624,10 @@ it('records office credit incentive proportionally on every pelunasan date', fun
         'metode_pembayaran' => 'transfer',
         'total_bayar' => 100,
     ])->assertSessionHasNoErrors();
+    $this->get(route('penjualan_kantor.print_single', $sale))->assertOk()
+        ->assertSee('Sebagian')->assertSee('Riwayat Pembayaran')->assertSee('30/07/2026 09:00')
+        ->assertSee('Rp 100,-')->assertSee('Rp 200,-')
+        ->assertSee('Diskon Rp')->assertSee('Diskon %')->assertDontSee('Informasi Pembayaran');
     $this->actingAs($context['user'])->post(route('pelunasan.store'), [
         'jenis' => FinancialBalance::TYPE_RECEIVABLE,
         'financial_balance_id' => $balance->id,
