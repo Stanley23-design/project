@@ -16,14 +16,15 @@ class BarangController extends Controller
 {
     public function returStockOptions(Request $request)
     {
-        return \App\Queries\SelectOptions::respond($request, Barang::active(), 'nama_barang',
-            ['id', 'nama_barang', 'qtystok', 'stok_sub', 'stok_super_sub'], fn ($barang) => [
+        $customUnits = (bool) config('features.custom_units', false);
+        return \App\Queries\SelectOptions::respond($request, Barang::active()->when($customUnits, fn ($query) => $query->with('satuan')), 'nama_barang',
+            array_merge(['id', 'nama_barang', 'qtystok', 'stok_sub', 'stok_super_sub'], $customUnits ? ['id_satuan'] : []), fn ($barang) => array_merge([
                 'id' => (string) $barang->id,
                 'text' => $barang->nama_barang,
                 'stock_dus' => (int) $barang->qtystok,
                 'stock_pack' => (int) $barang->stok_sub,
                 'stock_pcs' => (int) $barang->stok_super_sub,
-            ]);
+            ], $customUnits ? ['unit_options' => $barang->unitOptions()] : []));
     }
 
     public function index(Request $request)
@@ -39,7 +40,7 @@ class BarangController extends Controller
             ->appends($request->all());
 
         $satuans = Satuan::all();
-        return view('barang.index', compact('barangs', 'search', 'satuans'));
+        return view(config('features.custom_units', false) ? 'barang.custom' : 'barang.index', compact('barangs', 'search', 'satuans'));
     }
 
     public function inactive(Request $request)
@@ -87,6 +88,10 @@ class BarangController extends Controller
             'harga_jual_dus' => 'required|integer|min:0',
         ]);
 
+        if (config('features.custom_units', false)) {
+            return $this->storeWithCustomUnits($validated);
+        }
+
         $validated = array_merge($validated, Barang::unitSalePricesFromDus(
             (int) $validated['harga_jual_dus'],
             Satuan::findOrFail($validated['id_satuan']),
@@ -113,6 +118,13 @@ class BarangController extends Controller
         ]);
 
         $retur = DB::transaction(function () use ($validated) {
+            $unitConfiguration = null;
+            if (config('features.custom_units', false)) {
+                $unitId = Barang::whereKey($validated['barang_id'])->value('id_satuan');
+                if ($unitId !== null) {
+                    $unitConfiguration = Satuan::whereKey($unitId)->sharedLock()->first();
+                }
+            }
             $barang = Barang::with('satuan')
                 ->whereKey($validated['barang_id'])
                 ->lockForUpdate()
@@ -126,6 +138,10 @@ class BarangController extends Controller
             MasterDataUsage::requireActive($barang, 'barang_id');
 
             $unit = strtolower($validated['jenis']);
+            if (config('features.custom_units', false)) {
+                $barang->setLockedUnitConfiguration($unitConfiguration ? collect([$unitConfiguration->id => $unitConfiguration]) : collect(), 'jenis');
+                $barang->requireSelectableUnit($unit, 'jenis');
+            }
             $stockColumn = $this->stockColumnForUnit($unit);
             $available = (int) ($barang->{$stockColumn} ?? 0);
             $qty = (int) $validated['qty'];
@@ -173,7 +189,7 @@ class BarangController extends Controller
                 'qty_retur' => $qty,
                 'qty_sisa' => $qty,
                 'jenis' => $unit,
-                'nama_satuan' => $this->unitLabel($unit),
+                'nama_satuan' => config('features.custom_units', false) ? $barang->unitLabelForTransaction($unit) : $this->unitLabel($unit),
                 'harga_satuan' => $hargaModal,
                 'nilai_retur' => $hargaModal * $qty,
                 'kondisi' => 'baik',
@@ -182,7 +198,7 @@ class BarangController extends Controller
                     'nama_barang' => $barang->nama_barang,
                     'harga_modal' => $hargaModal,
                     'source_mode' => 'main_stock_transfer',
-                ],
+                ] + (config('features.custom_units', false) ? ['custom_unit_snapshot' => 'custom-v1'] : []),
             ]);
 
             $item->stock()->create([
@@ -190,7 +206,7 @@ class BarangController extends Controller
                 'kode_retur' => $retur->kode_retur,
                 'nama_barang' => $barang->nama_barang,
                 'jenis' => $unit,
-                'nama_satuan' => $this->unitLabel($unit),
+                'nama_satuan' => config('features.custom_units', false) ? $item->nama_satuan : $this->unitLabel($unit),
                 'qty_diterima' => $qty,
                 'qty_sisa' => $qty,
             ]);
@@ -225,6 +241,10 @@ class BarangController extends Controller
             'harga_jual_dus' => 'required|integer|min:0',
         ]);
 
+        if (config('features.custom_units', false)) {
+            return $this->updateWithCustomUnits((int) $id, $validated);
+        }
+
         $validated = array_merge($validated, Barang::unitSalePricesFromDus(
             (int) $validated['harga_jual_dus'],
             Satuan::findOrFail($validated['id_satuan']),
@@ -241,6 +261,77 @@ class BarangController extends Controller
 
         return redirect()->route('barang.index')
             ->with('success', '✅ Data barang berhasil diperbarui.');
+    }
+
+    private function validateCustomStock(Satuan $satuan, array $validated, ?Barang $existing = null): void
+    {
+        if (!$satuan->custom_units) {
+            return;
+        }
+        $options = $satuan->unitOptions();
+        foreach (['pack' => 'stok_sub', 'pcs' => 'stok_super_sub'] as $unit => $column) {
+            $qty = (int) $validated[$column];
+            $existingQty = $existing && (int) $existing->id_satuan === (int) $satuan->id ? (int) $existing->{$column} : 0;
+            if (!isset($options[$unit]) && $qty > $existingQty) {
+                throw ValidationException::withMessages([$column => 'Stok tidak dapat ditambahkan untuk satuan yang tidak digunakan.']);
+            }
+        }
+    }
+
+    private function storeWithCustomUnits(array $validated)
+    {
+        DB::transaction(function () use ($validated) {
+            $satuan = Satuan::whereKey($validated['id_satuan'])->sharedLock()->firstOrFail();
+            $this->validateCustomStock($satuan, $validated);
+            $values = array_merge($validated, Barang::unitSalePricesFromDus((int) $validated['harga_jual_dus'], $satuan));
+            $barang = Barang::create($values);
+            $barang->setRelation('satuan', $satuan);
+            $barang->normalizeStockToDus();
+            $barang->grand_total = (int) $barang->qtystok * (int) $barang->harga_modal;
+            $barang->save();
+        }, 3);
+        return redirect()->route('barang.index')->with('success', '✅ Data barang berhasil ditambahkan.');
+    }
+
+    private function updateWithCustomUnits(int $id, array $validated)
+    {
+        DB::transaction(function () use ($id, $validated) {
+            $previousUnitId = Barang::whereKey($id)->value('id_satuan');
+            $unitIds = collect([$previousUnitId, (int) $validated['id_satuan']])->filter()->unique()->sort()->values();
+            $units = Satuan::whereIn('id', $unitIds)->orderBy('id')->sharedLock()->get()->keyBy('id');
+            $barang = Barang::whereKey($id)->lockForUpdate()->firstOrFail();
+            MasterDataUsage::requireActive($barang, 'is_active');
+            if ((int) $barang->id_satuan !== (int) $previousUnitId || !$units->has((int) $validated['id_satuan'])) {
+                throw ValidationException::withMessages(['id_satuan' => 'Satuan barang berubah. Muat ulang formulir dan coba lagi.']);
+            }
+            $target = $units->get((int) $validated['id_satuan']);
+            $previous = $units->get((int) $previousUnitId);
+            $this->validateCustomStock($target, $validated, $barang);
+            $changedUnit = (int) $barang->id_satuan !== (int) $target->id;
+            $sameConversion = $previous && collect(['dus', 'pack', 'pcs'])->every(fn ($key) => $previous->{$key} == $target->{$key});
+            if ($changedUnit && (!$sameConversion || array_diff(array_keys($previous?->unitOptions() ?? []), array_keys($target->unitOptions())))) {
+                if (MasterDataUsage::stockLocation($barang) || MasterDataUsage::barangHasHistory($barang)) {
+                    throw ValidationException::withMessages(['id_satuan' => 'Satuan tidak dapat diganti karena konversi atau jenis satuan berbeda dan barang memiliki stok atau riwayat.']);
+                }
+            }
+            $stockUnchanged = collect(['qtystok', 'stok_sub', 'stok_super_sub'])->every(fn ($key) => (int) $barang->{$key} === (int) $validated[$key]);
+            $labelOnly = $changedUnit && $sameConversion && $stockUnchanged && (int) $barang->harga_jual_dus === (int) $validated['harga_jual_dus'];
+            $preserveCustomPrices = $target->custom_units && (!$changedUnit || $sameConversion)
+                && (int) $barang->harga_jual_dus === (int) $validated['harga_jual_dus'];
+            $prices = ($labelOnly || $preserveCustomPrices)
+                ? ['harga_jual_dus' => (int) $barang->harga_jual_dus, 'harga_jual_pack' => (int) $barang->harga_jual_pack, 'harga_jual_pcs' => (int) $barang->harga_jual_pcs]
+                : Barang::unitSalePricesFromDus((int) $validated['harga_jual_dus'], $target);
+            $barang->fill(array_merge($validated, $prices))->setRelation('satuan', $target);
+            $unitOptions = $target->unitOptions();
+            $manualTwoUnitStock = $target->custom_units
+                && (isset($unitOptions['pack']) xor isset($unitOptions['pcs']));
+            if (!$labelOnly && !$manualTwoUnitStock && !($target->custom_units && $stockUnchanged)) {
+                $barang->normalizeStockToDus();
+            }
+            $barang->grand_total = (int) $barang->qtystok * (int) $barang->harga_modal;
+            $barang->save();
+        }, 3);
+        return redirect()->route('barang.index')->with('success', '✅ Data barang berhasil diperbarui.');
     }
 
     public function destroy($id)

@@ -133,15 +133,16 @@ class TblBarangkeluarController extends Controller
             $query->where('id_status_karyawan', $helperStatus->id);
         })->orderBy('nama_karyawan')->get();
 
-        $barangs = Barang::active()->orderBy('nama_barang')->get([
+        $barangs = Barang::active()->when(config('features.custom_units', false), fn ($query) => $query->with('satuan'))->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
+            'id_satuan',
             'qtystok',
             'stok_sub',
             'stok_super_sub',
         ]);
 
-        return view('tbl-barangkeluar.create', compact(
+        return view(config('features.custom_units', false) ? 'tbl-barangkeluar.create-custom' : 'tbl-barangkeluar.create', compact(
             'kd_nota_k',
             'wilayahs',
             'drivers',
@@ -187,6 +188,13 @@ class TblBarangkeluarController extends Controller
 
             $preparedItems = [];
             $seenItems = [];
+            $customUnits = (bool) config('features.custom_units', false);
+            $unitConfigurations = collect();
+            if ($customUnits) {
+                $unitIds = Barang::whereIn('id', collect($validated['items'])->pluck('barang_id'))
+                    ->whereNotNull('id_satuan')->distinct()->pluck('id_satuan');
+                $unitConfigurations = \App\Models\Satuan::whereIn('id', $unitIds)->orderBy('id')->sharedLock()->get()->keyBy('id');
+            }
 
             foreach ($validated['items'] as $index => $submittedItem) {
                 $jenis = strtolower($submittedItem['jenis']);
@@ -204,6 +212,10 @@ class TblBarangkeluarController extends Controller
                     ->lockForUpdate()
                     ->firstOrFail();
                 \App\Services\MasterDataUsage::requireActive($barang, "items.{$index}.barang_id");
+                if ($customUnits) {
+                    $barang->setLockedUnitConfiguration($unitConfigurations, "items.{$index}.jenis");
+                    $barang->requireSelectableUnit($jenis, "items.{$index}.jenis");
+                }
 
                 $qty = (int) $submittedItem['qty'];
                 $stockColumn = $this->stockColumnForUnit($jenis);
@@ -227,12 +239,15 @@ class TblBarangkeluarController extends Controller
                     'qty' => $qty,
                     'sisa_qty' => $qty,
                     'jenis' => $jenis,
-                    'satuan' => strtoupper($jenis),
+                    'satuan' => $customUnits ? $barang->unitLabelForTransaction($jenis) : strtoupper($jenis),
                     'harga_jual' => $hargaJual,
                     'total_harga' => $qty * $hargaJual,
                     'stok_sebelum' => $stockBefore,
                     'stok_sesudah' => $this->stockSnapshot($barang),
                 ];
+                if ($customUnits) {
+                    $preparedItems[array_key_last($preparedItems)]['custom_unit_snapshot'] = 'custom-v1';
+                }
             }
 
             $now = now();
@@ -404,15 +419,16 @@ class TblBarangkeluarController extends Controller
                 ->withErrors(['barang_keluar' => 'Data barang keluar lama belum memiliki baris item yang bisa diedit.']);
         }
 
-        $barangs = Barang::orderBy('nama_barang')->get([
+        $barangs = Barang::when(config('features.custom_units', false), fn ($query) => $query->with('satuan'))->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
+            'id_satuan',
             'qtystok',
             'stok_sub',
             'stok_super_sub',
         ]);
 
-        return view('tbl-barangkeluar.edit', compact('record', 'barangs'));
+        return view(config('features.custom_units', false) ? 'tbl-barangkeluar.edit-custom' : 'tbl-barangkeluar.edit', compact('record', 'barangs'));
     }
 
     public function update(Request $request, $id)
@@ -551,7 +567,7 @@ class TblBarangkeluarController extends Controller
                         'SISA_QTY' => $newSisa,
                         'PHYSICAL_QTY' => $newPhysical,
                         'RETURNED_AT' => $line->RETURNED_AT ?? now(),
-                        'INFO_BARANG' => $this->routeLineInfo($barang, $newQty, $newSisa, $unit),
+                        'INFO_BARANG' => $this->routeLineInfo($barang, $newQty, $newSisa, $unit, data_get($line->INFO_BARANG, 'custom_unit_snapshot') === 'custom-v1' ? $line->NAMA_SATUAN : null, data_get($line->INFO_BARANG, 'custom_unit_snapshot') === 'custom-v1'),
                     ]);
                 } else {
                     if ($delta > 0) {
@@ -565,12 +581,21 @@ class TblBarangkeluarController extends Controller
                         'SISA_QTY' => $newSisa,
                         'PHYSICAL_QTY' => null,
                         'RETURNED_AT' => null,
-                        'INFO_BARANG' => $this->routeLineInfo($barang, $newQty, $newSisa, $unit),
+                        'INFO_BARANG' => $this->routeLineInfo($barang, $newQty, $newSisa, $unit, data_get($line->INFO_BARANG, 'custom_unit_snapshot') === 'custom-v1' ? $line->NAMA_SATUAN : null, data_get($line->INFO_BARANG, 'custom_unit_snapshot') === 'custom-v1'),
                     ]);
                 }
             }
 
-            $newRows = $rows->filter(fn ($row) => empty($row['line_id']))->values();
+            $customUnits = (bool) config('features.custom_units', false);
+            $newRows = $rows->filter(fn ($row) => empty($row['line_id']));
+            if (!$customUnits) {
+                $newRows = $newRows->values();
+            }
+            $unitConfigurations = collect();
+            if ($customUnits) {
+                $unitIds = Barang::whereIn('id', $newRows->pluck('barang_id'))->whereNotNull('id_satuan')->distinct()->pluck('id_satuan');
+                $unitConfigurations = \App\Models\Satuan::whereIn('id', $unitIds)->orderBy('id')->sharedLock()->get()->keyBy('id');
+            }
             foreach ($newRows as $index => $row) {
                 $unit = strtolower((string) $row['jenis']);
                 $qty = (int) $row['qty'];
@@ -580,6 +605,11 @@ class TblBarangkeluarController extends Controller
                     ->firstOrFail();
 
                 \App\Services\MasterDataUsage::requireActive($barang, 'items');
+                if ($customUnits) {
+                    $barang->setLockedUnitConfiguration($unitConfigurations, "items.{$index}.jenis");
+                    $barang->requireSelectableUnit($unit, "items.{$index}.jenis");
+                }
+                $unitLabel = $customUnits ? $barang->unitLabelForTransaction($unit) : strtoupper($unit);
                 if (!$isClosed) {
                     $this->subtractProductStockFromWarehouse($barang, $unit, $qty);
                 }
@@ -591,8 +621,8 @@ class TblBarangkeluarController extends Controller
                     'SISA_QTY' => $qty,
                     'PHYSICAL_QTY' => $isClosed ? $qty : null,
                     'JENIS' => $unit,
-                    'NAMA_SATUAN' => strtoupper($unit),
-                    'INFO_BARANG' => $this->routeLineInfo($barang, $qty, $qty, $unit),
+                    'NAMA_SATUAN' => $unitLabel,
+                    'INFO_BARANG' => $this->routeLineInfo($barang, $qty, $qty, $unit, $unitLabel, $customUnits),
                     'RETURNED_AT' => $isClosed ? now() : null,
                 ]);
             }
@@ -785,28 +815,34 @@ class TblBarangkeluarController extends Controller
     public function searchBarang(Request $request)
     {
         $term = trim((string) $request->get('term', ''));
+        $customUnits = (bool) config('features.custom_units', false);
 
         $barangs = Barang::active()
+            ->when($customUnits, fn ($query) => $query->with('satuan'))
             ->when($term !== '', function ($query) use ($term) {
                 $query->where('nama_barang', 'like', "%{$term}%");
             })
             ->orderBy('nama_barang')
             ->limit(20)
-            ->get([
+            ->get(array_merge([
                 'id',
                 'nama_barang',
                 'qtystok',
                 'stok_sub',
                 'stok_super_sub',
-            ]);
+            ], $customUnits ? ['id_satuan'] : []));
 
-        return response()->json($barangs->map(function (Barang $barang) {
-            return [
+        return response()->json($barangs->map(function (Barang $barang) use ($customUnits) {
+            $option = [
                 'id' => $barang->id,
                 'text' => $barang->nama_barang,
                 'nama_barang' => $barang->nama_barang,
                 'stocks' => $this->stockSnapshot($barang),
             ];
+            if ($customUnits) {
+                $option['unit_options'] = $barang->unitOptions();
+            }
+            return $option;
         })->values());
     }
 
@@ -1246,7 +1282,7 @@ class TblBarangkeluarController extends Controller
         })->values()->all();
     }
 
-    private function routeLineInfo(Barang $barang, int $qty, int $sisaQty, string $unit): array
+    private function routeLineInfo(Barang $barang, int $qty, int $sisaQty, string $unit, ?string $unitLabel = null, bool $customSnapshot = false): array
     {
         $unit = strtolower($unit);
         $unitPrice = $barang->sellingPriceForUnit($unit);
@@ -1257,11 +1293,11 @@ class TblBarangkeluarController extends Controller
             'qty' => $qty,
             'sisa_qty' => $sisaQty,
             'jenis' => $unit,
-            'satuan' => strtoupper($unit),
+            'satuan' => $unitLabel ?: strtoupper($unit),
             'harga_jual' => $unitPrice,
             'total_harga' => $qty * $unitPrice,
             'stok_sesudah' => $this->stockSnapshot($barang),
-        ];
+        ] + ($customSnapshot ? ['custom_unit_snapshot' => 'custom-v1'] : []);
     }
 
     private function displayItems(TblBarangkeluar $record): Collection
@@ -1374,7 +1410,7 @@ class TblBarangkeluarController extends Controller
             ]);
         }
 
-        $this->subtractProductStockFromWarehouse($barang, $line->JENIS, $qty);
+        $this->subtractProductStockFromWarehouse($barang, $line->JENIS, $qty, true);
     }
 
     private function addProductStockToWarehouse(Barang $barang, string $unit, int $qty): void
@@ -1385,17 +1421,21 @@ class TblBarangkeluarController extends Controller
 
         $stockColumn = $this->stockColumnForUnit($unit);
         $barang->{$stockColumn} = (int) ($barang->{$stockColumn} ?? 0) + $qty;
+        $barang->normalizeCustomTwoUnitStock();
         $barang->grand_total = (int) $barang->qtystok * (int) $barang->harga_modal;
         $barang->save();
     }
 
-    private function subtractProductStockFromWarehouse(Barang $barang, string $unit, int $qty): void
+    private function subtractProductStockFromWarehouse(Barang $barang, string $unit, int $qty, bool $forReversal = false): void
     {
         if ($qty <= 0) {
             return;
         }
 
         $stockColumn = $this->stockColumnForUnit($unit);
+        if ($forReversal) {
+            $barang->restoreCustomUnitForReversal($unit, $qty);
+        }
         if ((int) ($barang->{$stockColumn} ?? 0) < $qty) {
             throw ValidationException::withMessages([
                 'items' => "Stok {$barang->nama_barang} ({$unit}) hanya {$barang->{$stockColumn}}.",
@@ -1448,6 +1488,7 @@ class TblBarangkeluarController extends Controller
 
             $stockColumn = $this->stockColumnForUnit($item->jenis);
             $barang->{$stockColumn} = (int) ($barang->{$stockColumn} ?? 0) + $remaining;
+            $barang->normalizeCustomTwoUnitStock();
             $barang->grand_total = (int) $barang->qtystok * (int) $barang->harga_modal;
             $barang->save();
 

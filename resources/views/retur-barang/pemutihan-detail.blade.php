@@ -75,7 +75,7 @@
                     <td>{{ $index + 1 }}</td>
                     <td>{{ $item->nama_barang ?: ($item->barang?->nama_barang ?? '-') }}</td>
                     <td class="center">{{ number_format((int) $item->qty, 0, ',', '.') }}</td>
-                    <td class="center">{{ strtoupper($item->jenis ?: $item->nama_satuan ?: '-') }}</td>
+                    <td class="center">{{ data_get($item->info_barang, 'custom_unit_snapshot') === 'custom-v1' ? $item->nama_satuan : strtoupper($item->jenis ?: $item->nama_satuan ?: '-') }}</td>
                     <td class="right">Rp {{ number_format($unitLoss, 0, ',', '.') }},-</td>
                     <td class="right">Rp {{ number_format($moneyLoss, 0, ',', '.') }},-</td>
                     <td>{{ $reason }}</td>

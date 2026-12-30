@@ -83,7 +83,7 @@
                     <td class="code">{{ $retur?->kode_retur ?? '-' }}</td>
                     <td class="center">{{ $process?->tanggal_proses?->format('d-m-Y') ?? '-' }}</td>
                     <td>{{ $record->nama_barang }}</td>
-                    <td class="center">{{ strtoupper($record->jenis) }}</td>
+                    <td class="center">{{ data_get($record->info_barang, 'custom_unit_snapshot') === 'custom-v1' ? $record->nama_satuan : strtoupper($record->jenis) }}</td>
                     <td class="center">{{ number_format((int) $record->qty, 0, ',', '.') }}</td>
                     <td class="number">Rp {{ number_format($unitLoss, 0, ',', '.') }},-</td>
                     <td class="number">Rp {{ number_format($moneyLoss, 0, ',', '.') }},-</td>

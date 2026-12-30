@@ -163,6 +163,23 @@ it('reverses returned stock when a completed excess transaction is cancelled', f
         ->and(KelebihanBarangProcessItem::firstOrFail()->STS)->toBe(0);
 });
 
+it('converts a custom two-unit surplus return and reverses it safely on cancellation', function () {
+    config()->set('features.custom_units', true);
+    $context = kelebihanBarangTestContext();
+    $context['barang']->satuan->update(['custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'nama_pcs' => null, 'pcs' => null]);
+    $context['barang']->update(['qtystok' => 1, 'stok_sub' => 8, 'stok_super_sub' => 0, 'grand_total' => 1000]);
+    $context['line']->update(['JENIS' => 'pack', 'NAMA_SATUAN' => 'Ikat']);
+    $this->actingAs($context['user'])->post(route('tbl_kelebihanbarang.store'), [
+        'barang_keluar_id' => $context['route']->id, 'tanggal_transaksi' => now()->toDateString(),
+        'items' => [['item_id' => $context['line']->id, 'qty' => 2]],
+    ])->assertSessionHasNoErrors();
+    $header = TblKelebihanbarang::firstOrFail();
+    $this->post(route('tbl_kelebihanbarang.return_stock', $header))->assertSessionHasNoErrors();
+    expect($context['barang']->fresh()->qtystok)->toBe(2)->and($context['barang']->fresh()->stok_sub)->toBe(0);
+    $this->post(route('tbl_kelebihanbarang.cancel', $header), ['catatan_pembatalan' => 'Test'])->assertSessionHasNoErrors();
+    expect($context['barang']->fresh()->qtystok)->toBe(1)->and($context['barang']->fresh()->stok_sub)->toBe(8);
+});
+
 it('rejects an excess item that belongs to another barang keluar route', function () {
     $context = kelebihanBarangTestContext();
     $otherRoute = TblBarangkeluar::create([

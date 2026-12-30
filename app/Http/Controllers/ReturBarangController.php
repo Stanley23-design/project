@@ -285,12 +285,21 @@ class ReturBarangController extends Controller
             if ($route && (int) $outlet->id_wilayah !== (int) $route->ID_WILAYAH) {
                 throw ValidationException::withMessages(['outlet_id' => 'Outlet harus berada di wilayah yang sama dengan Barang Keluar.']);
             }
+            $customUnits = (bool) config('features.custom_units', false);
+            $unitConfigurations = collect();
+            if ($customUnits) {
+                $unitIds = Barang::whereIn('id', $submitted->pluck('barang_id'))->whereNotNull('id_satuan')->distinct()->pluck('id_satuan');
+                $unitConfigurations = \App\Models\Satuan::whereIn('id', $unitIds)->orderBy('id')->sharedLock()->get()->keyBy('id');
+            }
             $barangs = Barang::whereIn('id', $submitted->pluck('barang_id'))
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('id');
+            if ($customUnits) {
+                $barangs->each(fn (Barang $barang) => $barang->setLockedUnitConfiguration($unitConfigurations, 'items'));
+            }
 
-            $prepared = $submitted->map(function (array $row, int $index) use ($barangs) {
+            $prepared = $submitted->map(function (array $row, int $index) use ($barangs, $customUnits) {
                 $barang = $barangs->get((int) $row['barang_id']);
                 if (!$barang) {
                     throw ValidationException::withMessages([
@@ -301,13 +310,16 @@ class ReturBarangController extends Controller
 
                 $qty = (int) $row['qty'];
                 $unit = strtolower($row['jenis']);
+                if ($customUnits) {
+                    $barang->requireSelectableUnit($unit, "items.{$index}.jenis");
+                }
                 $price = $this->directReturnUnitPrice($barang, $unit, $row['harga_satuan'] ?? null);
 
                 return [
                     'barang' => $barang,
                     'qty' => $qty,
                     'jenis' => $unit,
-                    'nama_satuan' => $this->unitLabel($unit),
+                    'nama_satuan' => $customUnits ? $barang->unitLabelForTransaction($unit) : $this->unitLabel($unit),
                     'harga_satuan' => $price,
                     'kondisi' => $row['kondisi'],
                     'alasan' => trim($row['alasan']),
@@ -362,7 +374,7 @@ class ReturBarangController extends Controller
                         'nama_barang' => $barang->nama_barang,
                         'nilai_satuan_retur' => $row['harga_satuan'],
                         'source_mode' => 'direct_customer_return',
-                    ],
+                    ] + ($customUnits ? ['custom_unit_snapshot' => 'custom-v1'] : []),
                 ]);
 
                 $item->stock()->create([
@@ -638,7 +650,7 @@ class ReturBarangController extends Controller
                         'nama_satuan' => $stock->nama_satuan,
                         'harga_satuan' => 0,
                         'total_nilai' => 0,
-                        'info_barang' => ['nama_barang' => $stock->nama_barang],
+                        'info_barang' => ['nama_barang' => $stock->nama_barang] + (data_get($stock->returItem?->info_barang, 'custom_unit_snapshot') === 'custom-v1' ? ['custom_unit_snapshot' => 'custom-v1'] : []),
                     ]);
 
                     $remaining = (int) $stock->qty_sisa - $qty;
@@ -782,7 +794,7 @@ class ReturBarangController extends Controller
                     'nama_satuan' => $stock->nama_satuan,
                     'harga_satuan' => $price,
                     'total_nilai' => $price * $qty,
-                    'info_barang' => ['nama_barang' => $stock->nama_barang],
+                    'info_barang' => ['nama_barang' => $stock->nama_barang] + (data_get($stock->returItem?->info_barang, 'custom_unit_snapshot') === 'custom-v1' ? ['custom_unit_snapshot' => 'custom-v1'] : []),
                 ]);
 
                 $remaining = (int) $stock->qty_sisa - $qty;
@@ -808,8 +820,9 @@ class ReturBarangController extends Controller
             $routes = \App\Models\TblBarangkeluar::query()->where('CLOSING', \App\Models\TblBarangkeluar::STATUS_BELUM_CLOSING)
                 ->whereKey(old('barang_keluar_id', 0))->get(['id', 'KD_NOTA_K']);
         }
-        $barangs = Barang::active()->orderBy('nama_barang')->get([
+        $barangs = Barang::active()->when(config('features.custom_units', false), fn ($query) => $query->with('satuan'))->orderBy('nama_barang')->get([
             'id',
+            'id_satuan',
             'nama_barang',
             'qtystok',
             'stok_sub',
@@ -832,7 +845,7 @@ class ReturBarangController extends Controller
 
         $lockedSourceType = $sourceType;
 
-        return view('retur-barang.create', compact(
+        return view(config('features.custom_units', false) ? 'retur-barang.create-custom' : 'retur-barang.create', compact(
             'lockedSourceType',
             'pageTitle',
             'pageDescription',

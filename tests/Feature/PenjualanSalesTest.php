@@ -109,6 +109,95 @@ function validPenjualanSalesPayload(array $context): array
     ];
 }
 
+it('freezes the modal on a new sales nota when the master cost later changes', function () {
+    $context = penjualanSalesContext();
+    $context['user']->update(['is_admin' => true]);
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), validPenjualanSalesPayload($context))->assertSessionHasNoErrors();
+    $sale = PenjualanSales::with(['items.barang.satuan', 'items.itemBonuses.barang.satuan', 'bonuses.barang.satuan', 'returItems.barang.satuan', 'outlet'])->firstOrFail();
+    expect(data_get($sale->items->first()->info_barang, 'harga_modal_snapshot'))->toBe(600);
+    $context['barang']->update(['harga_modal' => 900]);
+    $sale->refresh()->load(['items.barang.satuan', 'items.itemBonuses.barang.satuan', 'bonuses.barang.satuan', 'returItems.barang.satuan', 'outlet']);
+    expect(app(\App\ProfitReportService::class)->partialSales($sale)['modal_barang'])->toBe(1800);
+    $response = $this->actingAs(User::factory()->create(['is_admin' => true]))->get(route('laporan_profit.index', ['source' => 'sales']))->assertOk();
+    expect($response->viewData('totalModal'))->toBe(1800);
+});
+
+it('preserves the original item modal when a sales nota is edited after a master cost change', function () {
+    $context = penjualanSalesContext();
+    $context['user']->update(['is_admin' => true]);
+    $payload = validPenjualanSalesPayload($context);
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), $payload)->assertSessionHasNoErrors();
+    $sale = PenjualanSales::firstOrFail();
+    $context['barang']->update(['harga_modal' => 900]);
+    $this->put(route('penjualan_sales.update', $sale), $payload)->assertSessionHasNoErrors();
+    expect(data_get($sale->fresh()->items->first()->info_barang, 'harga_modal_snapshot'))->toBe(600);
+});
+
+it('does not invent an original snapshot when editing an old sales item with no item metadata', function () {
+    $context = penjualanSalesContext();
+    $context['user']->update(['is_admin' => true]);
+    $payload = validPenjualanSalesPayload($context);
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), $payload)->assertSessionHasNoErrors();
+    $sale = PenjualanSales::with('items')->firstOrFail();
+    \Illuminate\Support\Facades\DB::table('penjualan_sales_items')->where('id', $sale->items->first()->id)->update(['info_barang' => null]);
+    $context['barang']->update(['harga_modal' => 900]);
+    $this->put(route('penjualan_sales.update', $sale), $payload)->assertSessionHasNoErrors();
+    expect(data_get($sale->fresh()->items->first()->info_barang, 'harga_modal_snapshot'))->toBeNull();
+});
+
+it('uses the original pack conversion for a sales nota after the master conversion changes', function () {
+    $context = penjualanSalesContext();
+    $context['user']->update(['is_admin' => true]);
+    $context['line']->update(['JENIS' => 'pack', 'NAMA_SATUAN' => 'PACK']);
+    $payload = validPenjualanSalesPayload($context);
+    $payload['bonus'] = [];
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), $payload)->assertRedirect(route('penjualan_sales.create'))->assertSessionHasNoErrors();
+    $sale = PenjualanSales::firstOrFail();
+    $context['barang']->update(['harga_modal' => 900]);
+    $context['barang']->satuan->update(['pack' => 5]);
+    $response = $this->actingAs(User::factory()->create(['is_admin' => true]))->get(route('laporan_profit.index', ['source' => 'sales']))->assertOk();
+    expect($response->viewData('totalModal'))->toBe(180)
+        ->and($response->viewData('reports')->getCollection()->first()['modal_barang'])->toBe(180)
+        ->and($response->viewData('reports')->getCollection()->first()['is_estimated'])->toBeFalse()
+        ->and(data_get($sale->items->first()->info_barang, 'modal_unit_factor_snapshot'))->toBe(10);
+});
+
+it('freezes the cost and conversion of a pack bonus on new and edited sales', function () {
+    $context = penjualanSalesContext();
+    $context['user']->update(['is_admin' => true]);
+    $context['line']->update(['JENIS' => 'pack', 'NAMA_SATUAN' => 'PACK']);
+    $payload = validPenjualanSalesPayload($context);
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), $payload)->assertRedirect(route('penjualan_sales.create'))->assertSessionHasNoErrors();
+    $sale = PenjualanSales::firstOrFail();
+    $context['barang']->update(['harga_modal' => 900]);
+    $context['barang']->satuan->update(['pack' => 5]);
+    $this->actingAs($context['user'])->put(route('penjualan_sales.update', $sale), $payload)->assertSessionHasNoErrors();
+    $bonus = $sale->fresh()->bonuses->first();
+    expect($bonus->harga_snapshot)->toBe(900)->and($bonus->total_nilai)->toBe(900)
+        ->and(data_get($bonus->info_barang, 'profit_modal_snapshot'))->toBe(600);
+    $response = $this->actingAs(User::factory()->create(['is_admin' => true]))->get(route('laporan_profit.index', ['source' => 'sales']))->assertOk();
+    expect($response->viewData('totalBonus'))->toBe(60)->and($response->viewData('reports')->getCollection()->first()['bonus'])->toBe(60);
+});
+
+it('freezes the modal of a resale item through a later nota edit', function () {
+    $context = penjualanSalesContext();
+    $context['user']->update(['is_admin' => true]);
+    $return = returnStockForSalesRoute($context, 3);
+    $this->actingAs($context['user'])->post(route('retur_barang.processes.store', $return['retur']), ['process_type' => ReturBarangProcess::TYPE_RESALE, 'tanggal_proses' => '2026-07-19 10:30:00', 'items' => [['retur_stock_id' => $return['stock']->id, 'qty' => 3]]])->assertSessionHasNoErrors();
+    $processItem = ReturBarangProcess::with('items')->firstOrFail()->items->first();
+    $payload = validPenjualanSalesPayload($context);
+    unset($payload['items'], $payload['bonus']);
+    $payload['retur_items'] = [['retur_barang_process_item_id' => $processItem->id, 'qty' => 1, 'harga_jual' => 1000]];
+    $this->post(route('penjualan_sales.store'), $payload)->assertRedirect(route('penjualan_sales.create'))->assertSessionHasNoErrors();
+    $sale = PenjualanSales::firstOrFail();
+    expect(data_get($sale->returItems->first()->info_barang, 'harga_modal_snapshot'))->toBe(600);
+    $context['barang']->update(['harga_modal' => 900]);
+    $payload['retur_items'][0]['qty'] = 2;
+    $this->put(route('penjualan_sales.update', $sale), $payload)->assertSessionHasNoErrors();
+    $response = $this->actingAs(User::factory()->create(['is_admin' => true]))->get(route('laporan_profit.index', ['source' => 'sales']))->assertOk();
+    expect($response->viewData('totalModal'))->toBe(1200)->and($response->viewData('reports')->getCollection()->first()['modal_barang'])->toBe(1200);
+});
+
 it('updates outlet status and wilayah when the searchable outlet changes', function () {
     $context = penjualanSalesContext();
 
@@ -407,6 +496,21 @@ it('stores an item-level sales bonus tied to the selected barang keluar item', f
         ->get(route('penjualan_sales.show', $sale))
         ->assertOk()
         ->assertSee('Bonus Item');
+});
+
+it('preserves a custom dispatch unit on sales items and both bonus types', function () {
+    $context = penjualanSalesContext();
+    $context['line']->update(['NAMA_SATUAN' => 'Karung Test', 'INFO_BARANG' => ['nama_barang' => $context['barang']->nama_barang, 'custom_unit_snapshot' => 'custom-v1']]);
+    $payload = validPenjualanSalesPayload($context);
+    $payload['items'][0]['bonus'] = [['barang_keluar_item_id' => $context['line']->id, 'qty' => 1]];
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), $payload)->assertSessionHasNoErrors();
+    $sale = PenjualanSales::with(['items', 'itemBonuses', 'bonuses'])->firstOrFail();
+    expect($sale->items->first()->nama_satuan)->toBe('Karung Test')
+        ->and($sale->itemBonuses->first()->nama_satuan)->toBe('Karung Test')
+        ->and($sale->bonuses->first()->nama_satuan)->toBe('Karung Test')
+        ->and($context['line']->fresh()->SISA_QTY)->toBe(5)
+        ->and($context['barang']->fresh()->qtystok)->toBe(20);
+    $this->get(route('penjualan_sales.show', $sale))->assertOk()->assertSee('Karung Test');
 });
 
 it('returns the matching unit selling price for sales auto fill', function (string $unit, int $price) {

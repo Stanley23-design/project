@@ -115,7 +115,7 @@
                                     </td>
                                     <td class="text-start fw-semibold">{{ $stock->kode_retur }}</td>
                                     <td class="text-start">{{ $stock->nama_barang }}</td>
-                                    <td>{{ strtoupper($stock->jenis) }}</td>
+                                    <td>{{ (data_get($stock->returItem?->info_barang, 'custom_unit_snapshot') ? $stock->nama_satuan : strtoupper($stock->jenis)) }}</td>
                                     <td>{{ $qtyDus }}</td>
                                     <td>{{ $qtyPack }}</td>
                                     <td>{{ $qtyPcs }}</td>

@@ -176,7 +176,7 @@ class KekuranganBarangController extends Controller
                         'harga_jual' => is_numeric($savedSellingPrice)
                             ? max(0, (int) $savedSellingPrice)
                             : ($line->barang?->sellingPriceForUnit((string) $line->JENIS) ?? 0),
-                    ],
+                    ] + (data_get($info, 'custom_unit_snapshot') === 'custom-v1' ? ['custom_unit_snapshot' => 'custom-v1'] : []),
                 ]);
             }
 
@@ -702,6 +702,7 @@ class KekuranganBarangController extends Controller
         }
         $column = $this->stockColumn($unit);
         $barang->{$column} = (int) ($barang->{$column} ?? 0) + $qty;
+        $barang->normalizeCustomTwoUnitStock();
         $barang->grand_total = (int) $barang->qtystok * (int) $barang->harga_modal;
         $barang->save();
     }
@@ -716,6 +717,7 @@ class KekuranganBarangController extends Controller
             throw ValidationException::withMessages(['items' => 'Master barang tidak tersedia.']);
         }
         $column = $this->stockColumn($unit);
+        $barang->restoreCustomUnitForReversal($unit, $qty);
         if ((int) ($barang->{$column} ?? 0) < $qty) {
             throw ValidationException::withMessages([
                 'items' => "Stok gudang {$barang->nama_barang} tidak cukup untuk penyesuaian/pembatalan.",

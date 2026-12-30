@@ -88,7 +88,7 @@
                                         <input type="hidden" name="items[{{ $index }}][retur_stock_id]" value="{{ $stock->id }}">
                                     </td>
                                     <td class="text-start">{{ $stock->nama_barang }}</td>
-                                    <td class="text-center">{{ strtoupper($stock->jenis) }}</td>
+                                    <td class="text-center">{{ (data_get($stock->returItem?->info_barang, 'custom_unit_snapshot') ? $stock->nama_satuan : strtoupper($stock->jenis)) }}</td>
                                     <td class="text-start">{{ $sourceParty }}</td>
                                     <td class="text-center fw-bold text-warning">{{ $stock->qty_sisa }}</td>
                                     <td>

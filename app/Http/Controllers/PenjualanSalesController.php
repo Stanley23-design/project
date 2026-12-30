@@ -586,7 +586,7 @@ class PenjualanSalesController extends Controller
                     'info_barang' => [
                         'nama_barang' => $line->barang?->nama_barang
                             ?? ($snapshot['nama_barang'] ?? '-'),
-                    ],
+                    ] + app(\App\Services\SaleCostSnapshot::class)->capture($line->barang, (string) $line->JENIS),
                 ]);
                 foreach ($prepared['item_bonus_rows'] as $bonusIndex => $bonusRow) {
                     $bonusLine = $routeLines->get((int) $bonusRow['barang_keluar_item_id']);
@@ -604,7 +604,7 @@ class PenjualanSalesController extends Controller
                         'info_barang' => [
                             'nama_barang' => $bonusLine->barang?->nama_barang
                                 ?? ($bonusSnapshot['nama_barang'] ?? '-'),
-                        ],
+                        ] + app(\App\Services\SaleCostSnapshot::class)->captureBonus($bonusLine->barang, (string) $bonusLine->JENIS),
                     ]);
                 }
             }
@@ -629,7 +629,7 @@ class PenjualanSalesController extends Controller
                         'nama_barang' => $item->barang?->nama_barang ?? $item->nama_barang,
                         'source' => 'retur_barang',
                         'kode_retur' => $item->process?->returBarang?->kode_retur,
-                    ],
+                    ] + app(\App\Services\SaleCostSnapshot::class)->capture($item->barang, (string) $item->jenis),
                 ]);
 
                 $item->update([
@@ -653,7 +653,7 @@ class PenjualanSalesController extends Controller
                     'info_barang' => [
                         'nama_barang' => $line->barang?->nama_barang
                             ?? ($snapshot['nama_barang'] ?? '-'),
-                    ],
+                    ] + app(\App\Services\SaleCostSnapshot::class)->captureBonus($line->barang, (string) $line->JENIS),
                 ]);
             }
 
@@ -1231,12 +1231,18 @@ class PenjualanSalesController extends Controller
                     'nilai_disc_1' => $prepared['nilai_disc_1'],
                     'nilai_disc_2' => $prepared['nilai_disc_2'],
                     'total_harga' => $prepared['total_harga'],
-                    'info_barang' => ['nama_barang' => $line->barang?->nama_barang ?? ($snapshot['nama_barang'] ?? '-')],
+                    'info_barang' => ['nama_barang' => $line->barang?->nama_barang ?? ($snapshot['nama_barang'] ?? '-')]
+                        + app(\App\Services\SaleCostSnapshot::class)->preserveOrCapture(
+                            $oldItems->firstWhere('barang_keluar_item_id', $line->id) ? ($oldItems->firstWhere('barang_keluar_item_id', $line->id)->info_barang ?? []) : null,
+                            $line->barang, (string) $line->JENIS,
+                            (string) ($oldItems->firstWhere('barang_keluar_item_id', $line->id)?->jenis ?? $line->JENIS)
+                        ),
                 ]);
                 foreach ($prepared['item_bonus_rows'] as $bonusRow) {
                     $bonusLine = $routeLines->get((int) $bonusRow['barang_keluar_item_id']);
                     $bonusSnapshot = $bonusLine->INFO_BARANG ?? [];
                     $bonusQty = (int) $bonusRow['qty'];
+                    $oldBonus = $oldItems->firstWhere('barang_keluar_item_id', $line->id)?->itemBonuses?->firstWhere('barang_keluar_item_id', $bonusLine->id);
                     $bonusModal = (int) ($bonusLine->barang?->harga_modal ?? 0);
                     $saleItem->itemBonuses()->create([
                         'barang_keluar_item_id' => $bonusLine->id,
@@ -1246,7 +1252,8 @@ class PenjualanSalesController extends Controller
                         'nama_satuan' => $bonusLine->NAMA_SATUAN,
                         'harga_snapshot' => $bonusModal,
                         'total_nilai' => $bonusModal * $bonusQty,
-                        'info_barang' => ['nama_barang' => $bonusLine->barang?->nama_barang ?? ($bonusSnapshot['nama_barang'] ?? '-')],
+                        'info_barang' => ['nama_barang' => $bonusLine->barang?->nama_barang ?? ($bonusSnapshot['nama_barang'] ?? '-')]
+                            + app(\App\Services\SaleCostSnapshot::class)->preserveOrCaptureBonus($oldBonus ? ($oldBonus->info_barang ?? []) : null, $bonusLine->barang, (string) $bonusLine->JENIS, (string) ($oldBonus?->jenis ?? $bonusLine->JENIS)),
                     ]);
                 }
             }
@@ -1270,13 +1277,18 @@ class PenjualanSalesController extends Controller
                         'nama_barang' => $item->barang?->nama_barang ?? $item->nama_barang,
                         'source' => 'retur_barang',
                         'kode_retur' => $item->process?->returBarang?->kode_retur,
-                    ],
+                    ] + app(\App\Services\SaleCostSnapshot::class)->preserveOrCapture(
+                        $oldReturItems->firstWhere('retur_barang_process_item_id', $item->id) ? ($oldReturItems->firstWhere('retur_barang_process_item_id', $item->id)->info_barang ?? []) : null,
+                        $item->barang, (string) $item->jenis,
+                        (string) ($oldReturItems->firstWhere('retur_barang_process_item_id', $item->id)?->jenis ?? $item->jenis)
+                    ),
                 ]);
             }
             foreach ($bonusRows as $row) {
                 $line = $routeLines->get((int) $row['barang_keluar_item_id']);
                 $snapshot = $line->INFO_BARANG ?? [];
                 $qty = (int) $row['qty'];
+                $oldBonus = $oldBonuses->firstWhere('barang_keluar_item_id', $line->id);
                 $hargaSnapshot = (int) ($line->barang?->harga_modal ?? 0);
                 $sale->bonuses()->create([
                     'barang_keluar_item_id' => $line->id,
@@ -1286,7 +1298,8 @@ class PenjualanSalesController extends Controller
                     'nama_satuan' => $line->NAMA_SATUAN,
                     'harga_snapshot' => $hargaSnapshot,
                     'total_nilai' => $hargaSnapshot * $qty,
-                    'info_barang' => ['nama_barang' => $line->barang?->nama_barang ?? ($snapshot['nama_barang'] ?? '-')],
+                    'info_barang' => ['nama_barang' => $line->barang?->nama_barang ?? ($snapshot['nama_barang'] ?? '-')]
+                        + app(\App\Services\SaleCostSnapshot::class)->preserveOrCaptureBonus($oldBonus ? ($oldBonus->info_barang ?? []) : null, $line->barang, (string) $line->JENIS, (string) ($oldBonus?->jenis ?? $line->JENIS)),
                 ]);
             }
 

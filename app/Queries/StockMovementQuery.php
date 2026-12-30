@@ -39,6 +39,9 @@ class StockMovementQuery
                 $product = JsonRows::integer($this->field($snapshot, ['barang_id', 'ID_BARANG']));
                 $name = $this->field($snapshot, ['nama_barang', 'NAMA_BARANG']);
                 $unit = $this->field($snapshot, ['jenis', 'satuan', 'JENIS']);
+                $snapshotMarker = $this->field($snapshot, ['custom_unit_snapshot']);
+                $savedLabel = $this->field($snapshot, ['nama_satuan']);
+                $unit = "CASE WHEN {$snapshotMarker} = 'custom-v1' THEN COALESCE({$savedLabel}, {$unit}) ELSE {$unit} END";
                 $amount = $this->amount($snapshot, $qty);
                 $this->dateFilter($query, $date, $from, $to);
                 $branches[] = $this->project($query, count($branches), $date, 'n.id', $ordinal, $nested,
@@ -54,37 +57,48 @@ class StockMovementQuery
         // Dispatch exposes sale value, not arbitrary master-stock valuation fields.
         $amount = 'COALESCE('.$this->field('i.INFO_BARANG', ['total_harga', 'TOTAL_HARGA']).', i.QTY * COALESCE('
             .$this->field('i.INFO_BARANG', ['harga_jual', 'HARGA_JUAL']).', 0))';
+        $dispatchMarker = $this->field('i.INFO_BARANG', ['custom_unit_snapshot']);
+        $dispatchUnit = "CASE WHEN {$dispatchMarker} = 'custom-v1' THEN COALESCE(i.NAMA_SATUAN, i.JENIS) ELSE i.JENIS END";
         $branches[] = $this->project($query, count($branches), JsonRows::dateTime('n.TGL_TRANSAKSI', 'n.WKT_TRANSAKSI'),
-            'n.id', 'i.id', '0', 'n.KD_NOTA_K', 'Keluar', 'i.ID_BARANG', $name, 'i.JENIS', 'i.QTY', $amount, $barangId);
+            'n.id', 'i.id', '0', 'n.KD_NOTA_K', 'Keluar', 'i.ID_BARANG', $name, $dispatchUnit, 'i.QTY', $amount, $barangId);
 
         $query = DB::table('retur_barangs as n')->join('retur_barang_items as i', 'i.retur_barang_id', '=', 'n.id')
             ->where('n.source_type', 'main_stock');
         $this->dateFilter($query, 'n.tanggal_retur', $from, $to);
+        $returnMarker = $this->field('i.info_barang', ['custom_unit_snapshot']);
+        $returnUnit = "CASE WHEN {$returnMarker} = 'custom-v1' THEN COALESCE(i.nama_satuan, i.jenis) ELSE i.jenis END";
         $branches[] = $this->project($query, count($branches), 'n.tanggal_retur', 'n.id', 'i.id', '0',
-            'n.kode_retur', 'Keluar', 'i.barang_id', 'i.nama_barang', 'i.jenis', 'i.qty_retur', 'i.nilai_retur', $barangId);
+            'n.kode_retur', 'Keluar', 'i.barang_id', 'i.nama_barang', $returnUnit, 'i.qty_retur', 'i.nilai_retur', $barangId);
 
         $query = DB::table('retur_barang_processes as n')
             ->join('retur_barang_process_items as i', 'i.retur_barang_process_id', '=', 'n.id')
             ->where('n.process_type', 'main_stock')->where('n.status', 'active');
         $this->dateFilter($query, 'n.tanggal_proses', $from, $to);
+        $processMarker = $this->field('i.info_barang', ['custom_unit_snapshot']);
+        $processUnit = "CASE WHEN {$processMarker} = 'custom-v1' THEN COALESCE(i.nama_satuan, i.jenis) ELSE i.jenis END";
         $branches[] = $this->project($query, count($branches), 'n.tanggal_proses', 'n.id', 'i.id', '0',
-            'n.kode_proses', 'Masuk', 'i.barang_id', 'i.nama_barang', 'i.jenis', 'i.qty', 'i.total_nilai', $barangId);
+            'n.kode_proses', 'Masuk', 'i.barang_id', 'i.nama_barang', $processUnit, 'i.qty', 'i.total_nilai', $barangId);
 
         $query = DB::table('kekurangan_barang_resolutions as i')
             ->join('kekurangan_barang_processes as n', 'n.id', '=', 'i.process_id')
             ->join('kekurangan_barang_items as s', 's.id', '=', 'i.item_id')
             ->where('i.resolution_type', 'return_stock')->where('n.status', 'active');
         $this->dateFilter($query, 'n.transaction_at', $from, $to);
+        $shortageMarker = $this->field('s.info_barang', ['custom_unit_snapshot']);
+        $shortageUnit = "CASE WHEN {$shortageMarker} = 'custom-v1' THEN COALESCE(s.nama_satuan, s.jenis) ELSE s.jenis END";
         $branches[] = $this->project($query, count($branches), 'n.transaction_at', 'n.id', 'i.id', '0',
             'i.reference_code', 'Masuk', 's.barang_id', $this->field('s.info_barang', ['nama_barang', 'NAMA_BARANG']),
-            's.jenis', 'i.qty', 'i.total_harga', $barangId);
+            $shortageUnit, 'i.qty', 'i.total_harga', $barangId);
 
         $query = DB::table('tbl_proseskelebihanbarang as n')
             ->join('tbl_keranjangproseskelebihan as i', 'i.PROSES_KELEBIHAN_ID', '=', 'n.id')
+            ->leftJoin('tbl_keranjang_kelebihanbarang as s', 's.id', '=', 'i.KELEBIHAN_BARANG_ITEM_ID')
             ->where('n.STS_BATAL', false)->where('n.TIPE_PROSES', 'return_stock');
         $this->dateFilter($query, 'n.TGL_TRANSAKSI', $from, $to, true);
+        $surplusMarker = $this->field('s.INFO_BARANG', ['custom_unit_snapshot']);
+        $surplusUnit = "CASE WHEN {$surplusMarker} = 'custom-v1' THEN COALESCE(i.NAMA_SATUAN, i.JENIS) ELSE i.JENIS END";
         $branches[] = $this->project($query, count($branches), JsonRows::dateTime('n.TGL_TRANSAKSI', 'n.WKT_TRANSAKSI'),
-            'n.id', 'i.id', '0', 'n.KD_NOTA_KB', 'Masuk', 'i.ID_BARANG', 'i.NAMA_BARANG', 'i.JENIS', 'i.QTY', '0', $barangId);
+            'n.id', 'i.id', '0', 'n.KD_NOTA_KB', 'Masuk', 'i.ID_BARANG', 'i.NAMA_BARANG', $surplusUnit, 'i.QTY', '0', $barangId);
 
         if (!in_array($mode, ['rows', 'keys', 'count'], true)) {
             throw new \InvalidArgumentException('Unknown stock projection mode.');

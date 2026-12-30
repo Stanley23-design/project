@@ -84,8 +84,8 @@ it('calculates office profit from gross price, combined bonuses, and all discoun
     expect($result['harga_jual'])->toBe(800)
         ->and($result['modal_barang'])->toBe(120)
         ->and($result['bonus'])->toBe(40)
-        ->and($result['bonus_disc'])->toBe(150)
-        ->and($result['profit'])->toBe(490);
+        ->and($result['bonus_disc'])->toBe(149)
+        ->and($result['profit'])->toBe(491);
 });
 
 it('wires the profit report route, navigation access, and recap-style view', function () {

@@ -64,6 +64,13 @@
             </div>
         </div>
 
+        <div class="alert alert-warning" role="status">Modal atau konversi satuan historis yang tidak tersimpan dihitung menggunakan data barang saat ini. Jika data barang atau konversi tidak tersedia, modal tidak lengkap dan perlu diperiksa.</div>
+        @if($hasHistoricalEstimates)
+            <div class="alert alert-info" role="status">Nota Oktober–Desember 2026 tanpa modal historis menggunakan estimasi modal dan konversi yang dicatat saat fitur ini dipasang, bukan modal asli saat penjualan.</div>
+        @endif
+        @if($incompleteCount)
+            <div class="alert alert-warning" role="status">Data modal belum lengkap: barang yang modal atau konversinya tidak tersedia tidak dihitung. Total Profit hanya mencakup barang yang dapat dihitung.</div>
+        @endif
         <div class="row g-3 mb-4">
             <div class="col-md">
                 <div class="card shadow-sm border-0 h-100">
@@ -101,7 +108,7 @@
                 <div class="card shadow-sm border-primary h-100">
                     <div class="card-body">
                         <div class="text-muted small">Total Profit</div>
-                        <div class="fw-bold {{ $totalProfit >= 0 ? 'text-success' : 'text-danger' }}">Rp {{ number_format($totalProfit, 0, ',', '.') }},-</div>
+                        <div class="fw-bold {{ $totalProfit >= 0 ? 'text-success' : 'text-danger' }}">@if($hasCalculableItems) Rp {{ number_format($totalProfit, 0, ',', '.') }},- @else Perlu diperiksa @endif</div>
                     </div>
                 </div>
             </div>
@@ -136,7 +143,7 @@
                                     <td class="money">Rp {{ number_format($report['modal_barang'], 0, ',', '.') }},-</td>
                                     <td class="money">Rp {{ number_format($report['bonus'], 0, ',', '.') }},-</td>
                                     <td class="money">Rp {{ number_format($report['bonus_disc'], 0, ',', '.') }},-</td>
-                                    <td class="money fw-bold {{ $report['profit'] >= 0 ? 'text-success' : 'text-danger' }}">Rp {{ number_format($report['profit'], 0, ',', '.') }},-</td>
+                                    <td class="money fw-bold {{ $report['profit'] >= 0 ? 'text-success' : 'text-danger' }}">@if($report['has_calculable_items']) Rp {{ number_format($report['profit'], 0, ',', '.') }},- @if($report['is_incomplete']) <small class="text-warning">Sebagian</small> @endif @else Perlu diperiksa @endif</td>
                                 </tr>
                             @empty
                                 <tr>

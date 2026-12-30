@@ -30,9 +30,10 @@ class PembelianBarangController extends Controller
         $kd_nota_p = $this->generateKodeNota();
 
         $distributors = Distributor::whereKey(old('distributor_id', 0))->get(['id', 'nama_distributor']);
-        $barangs = Barang::active()->orderBy('nama_barang')->get([
+        $barangs = Barang::active()->when(config('features.custom_units', false), fn ($query) => $query->with('satuan'))->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
+            'id_satuan',
             'harga_modal',
             'qtystok',
             'stok_sub',
@@ -40,7 +41,7 @@ class PembelianBarangController extends Controller
         ]);
         $jenisPembayarans = JenisPembayaran::orderBy('nama_jenis')->get();
 
-        return view('pembelian-barang.create', compact(
+        return view(config('features.custom_units', false) ? 'pembelian-barang.create-custom' : 'pembelian-barang.create', compact(
             'kd_nota_p',
             'distributors',
             'barangs',
@@ -120,6 +121,11 @@ class PembelianBarangController extends Controller
                 ->unique()
                 ->sort()
                 ->values();
+            $unitConfigurations = collect();
+            if (config('features.custom_units', false)) {
+                $unitIds = Barang::whereIn('id', $productIds)->whereNotNull('id_satuan')->distinct()->pluck('id_satuan');
+                $unitConfigurations = \App\Models\Satuan::whereIn('id', $unitIds)->orderBy('id')->sharedLock()->get()->keyBy('id');
+            }
             $products = Barang::query()
                 ->with('satuan')
                 ->whereIn('id', $productIds)
@@ -128,6 +134,22 @@ class PembelianBarangController extends Controller
                 ->get()
                 ->keyBy('id');
             $products->each(fn (Barang $barang) => \App\Services\MasterDataUsage::requireActive($barang, 'is_active'));
+            if (config('features.custom_units', false)) {
+                $products->each(fn (Barang $barang) => $barang->setLockedUnitConfiguration($unitConfigurations, 'items'));
+                foreach ($validated['items'] as $index => $item) {
+                    $products->get((int) $item['barang_id'])->requireSelectableUnit($item['jenis'], "items.{$index}.jenis");
+                    foreach (($item['bonus'] ?? []) as $bonusIndex => $bonus) {
+                        if (!empty($bonus['barang_id'])) {
+                            $products->get((int) $bonus['barang_id'])->requireSelectableUnit($bonus['jenis'], "items.{$index}.bonus.{$bonusIndex}.jenis");
+                        }
+                    }
+                }
+                foreach (($validated['bonus'] ?? []) as $index => $bonus) {
+                    if (!empty($bonus['barang_id'])) {
+                        $products->get((int) $bonus['barang_id'])->requireSelectableUnit($bonus['jenis'], "bonus.{$index}.jenis");
+                    }
+                }
+            }
             $initialStock = $products->map(fn (Barang $barang) => $this->stockSnapshot($barang));
             $initialModal = $products->map(fn (Barang $barang) => (int) $barang->harga_modal);
             $baseQuantityDus = $products->mapWithKeys(fn (Barang $barang) => [
@@ -188,6 +210,10 @@ class PembelianBarangController extends Controller
                     ],
                     'bonus' => [],
                 ];
+                if (config('features.custom_units', false)) {
+                    $preparedItems[array_key_last($preparedItems)]['nama_satuan'] = $barang->unitLabelForTransaction($jenis);
+                    $preparedItems[array_key_last($preparedItems)]['custom_unit_snapshot'] = 'custom-v1';
+                }
                 $subtotal += $totalHarga;
             }
 
@@ -442,9 +468,11 @@ class PembelianBarangController extends Controller
             $pembelianBarang->bonus ?? $pembelianBarang->tblBelibarang?->bonus ?? [],
         ));
         $barangs = Barang::where(fn ($products) => $products->active()->orWhereIn('id', $existingProductIds))
+            ->when(config('features.custom_units', false), fn ($query) => $query->with('satuan'))
             ->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
+            'id_satuan',
             'harga_modal',
             'qtystok',
             'stok_sub',
@@ -452,7 +480,7 @@ class PembelianBarangController extends Controller
         ]);
         $jenisPembayarans = JenisPembayaran::orderBy('nama_jenis')->get();
 
-        return view('pembelian-barang.create', compact(
+        return view(config('features.custom_units', false) ? 'pembelian-barang.create-custom' : 'pembelian-barang.create', compact(
             'pembelianBarang',
             'distributors',
             'barangs',
@@ -589,6 +617,11 @@ class PembelianBarangController extends Controller
                 ->unique()
                 ->sort()
                 ->values();
+            $unitConfigurations = collect();
+            if (config('features.custom_units', false)) {
+                $unitIds = Barang::whereIn('id', $affectedProductIds)->whereNotNull('id_satuan')->distinct()->pluck('id_satuan');
+                $unitConfigurations = \App\Models\Satuan::whereIn('id', $unitIds)->orderBy('id')->sharedLock()->get()->keyBy('id');
+            }
             $products = Barang::query()
                 ->with('satuan')
                 ->whereIn('id', $affectedProductIds)
@@ -596,6 +629,10 @@ class PembelianBarangController extends Controller
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('id');
+
+            if (config('features.custom_units', false)) {
+                $products->each(fn (Barang $barang) => $barang->setLockedUnitConfiguration($unitConfigurations, 'items'));
+            }
 
             if ($products->count() !== $affectedProductIds->count()) {
                 throw ValidationException::withMessages([
@@ -646,14 +683,19 @@ class PembelianBarangController extends Controller
 
             foreach ($affectedProductIds as $productId) {
                 $barang = $products->get($productId);
+                $stockChanged = false;
                 foreach (['dus', 'pack', 'pcs'] as $unit) {
                     $oldQty = (int) ($oldStock[$productId][$unit] ?? 0);
                     $newQty = (int) ($newStock[$productId][$unit] ?? 0);
                     $delta = $newQty - $oldQty;
+                    $stockChanged = $stockChanged || $delta !== 0;
                     if ($delta !== 0) {
                         \App\Services\MasterDataUsage::requireActive($barang, 'items');
                     }
                     $stockColumn = $this->stockColumnForUnit($unit);
+                    if ($delta < 0) {
+                        $barang->restoreCustomUnitForReversal($unit, abs($delta));
+                    }
                     $currentStock = (int) ($barang->{$stockColumn} ?? 0);
                     $nextStock = $currentStock + $delta;
 
@@ -665,7 +707,9 @@ class PembelianBarangController extends Controller
 
                     $barang->{$stockColumn} = $nextStock;
                 }
-                $barang->normalizeStockToDus();
+                if (!$barang->satuan?->custom_units || $stockChanged) {
+                    $barang->normalizeStockToDus();
+                }
             }
 
             $oldPriceBefore = collect($oldItems)
@@ -734,6 +778,26 @@ class PembelianBarangController extends Controller
                 ];
             }
 
+            if (config('features.custom_units', false)) {
+                $itemLabels = new \App\Services\HistoricalUnitLabels($oldItems);
+                $itemBonusLabels = new \App\Services\HistoricalUnitLabels($oldItemBonuses->all());
+                $bonusLabels = new \App\Services\HistoricalUnitLabels($oldBonus);
+                foreach ($preparedItems as $index => &$preparedItem) {
+                    $preparedItem['nama_satuan'] = $itemLabels->label($products->get((int) $preparedItem['barang_id']), $preparedItem['satuan'], "items.{$index}.jenis");
+                    $preparedItem['custom_unit_snapshot'] = 'custom-v1';
+                    foreach ($preparedItem['bonus'] as $bonusIndex => &$bonus) {
+                        $bonus['nama_satuan'] = $itemBonusLabels->label($products->get((int) $bonus['barang_id']), $bonus['jenis'], "items.{$index}.bonus.{$bonusIndex}.jenis");
+                        $bonus['custom_unit_snapshot'] = 'custom-v1';
+                    }
+                    unset($bonus);
+                }
+                unset($preparedItem);
+                foreach ($preparedBonus as $index => &$bonus) {
+                    $bonus['nama_satuan'] = $bonusLabels->label($products->get((int) $bonus['barang_id']), $bonus['jenis'], "bonus.{$index}.jenis");
+                    $bonus['custom_unit_snapshot'] = 'custom-v1';
+                }
+                unset($bonus);
+            }
             $diskonPotongan = (int) ($validated['diskon_potongan'] ?? 0);
             $this->applyWeightedAverageModal(
                 $products,
@@ -971,6 +1035,10 @@ class PembelianBarangController extends Controller
                     'pcs' => (int) ($barang->stok_super_sub ?? 0),
                 ],
             ];
+            if (config('features.custom_units', false)) {
+                $preparedBonus[array_key_last($preparedBonus)]['nama_satuan'] = $barang->unitLabelForTransaction($jenis);
+                $preparedBonus[array_key_last($preparedBonus)]['custom_unit_snapshot'] = 'custom-v1';
+            }
         }
 
         return $preparedBonus;

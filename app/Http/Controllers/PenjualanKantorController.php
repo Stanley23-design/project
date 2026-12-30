@@ -21,6 +21,8 @@ use Illuminate\Validation\ValidationException;
 
 class PenjualanKantorController extends Controller
 {
+    private $transactionUnitConfigurations;
+
     public function outletOptions(Request $request)
     {
         $page = in_array($request->input('context'), ['edit', 'rekap'], true) ? 'penjualan_kantor_rekap' : 'penjualan_kantor_input';
@@ -55,9 +57,10 @@ class PenjualanKantorController extends Controller
         $kd_nota_beli = $prefix . str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
 
         $outlets = Outlet::active()->with(['statusOutlet', 'wilayah'])->whereKey(old('outlet_id', 0))->get();
-        $barangs = Barang::active()->orderBy('nama_barang')->get([
+        $barangs = Barang::active()->when(config('features.custom_units', false), fn ($query) => $query->with('satuan'))->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
+            'id_satuan',
             'harga_jual_dus',
             'harga_jual_pack',
             'harga_jual_pcs',
@@ -68,7 +71,7 @@ class PenjualanKantorController extends Controller
         $jenisPembayarans = JenisPembayaran::orderBy('nama_jenis')->get();
         $incentiveSetting = SalesIncentiveSetting::current();
 
-        return view('penjualan-kantor.create', compact(
+        return view(config('features.custom_units', false) ? 'penjualan-kantor.create-custom' : 'penjualan-kantor.create', compact(
             'kd_nota_beli',
             'outlets',
             'barangs',
@@ -135,6 +138,13 @@ class PenjualanKantorController extends Controller
         $sale = DB::transaction(function () use ($validated) {
             $outlet = Outlet::lockForUpdate()->findOrFail($validated['outlet_id']);
             \App\Services\MasterDataUsage::requireActive($outlet, 'outlet_id');
+            if (config('features.custom_units', false)) {
+                $productIds = collect($validated['items'])->pluck('barang_id')
+                    ->concat(collect($validated['items'])->flatMap(fn ($item) => $item['bonus'] ?? [])->pluck('barang_id'))
+                    ->concat(collect($validated['bonus'] ?? [])->pluck('barang_id'))->filter()->unique();
+                $unitIds = Barang::whereIn('id', $productIds)->whereNotNull('id_satuan')->distinct()->pluck('id_satuan');
+                $this->transactionUnitConfigurations = \App\Models\Satuan::whereIn('id', $unitIds)->orderBy('id')->sharedLock()->get()->keyBy('id');
+            }
             $items = [];
             $grandTotal = 0;
 
@@ -170,7 +180,11 @@ class PenjualanKantorController extends Controller
                     'disc_2' => $disc2,
                     'total_harga' => $totalHarga,
                     'bonus' => [],
-                ];
+                ] + app(\App\Services\SaleCostSnapshot::class)->capture($barang, $jenis);
+                if (config('features.custom_units', false)) {
+                    $items[array_key_last($items)]['nama_satuan'] = $barang->unitLabelForTransaction($jenis);
+                    $items[array_key_last($items)]['custom_unit_snapshot'] = 'custom-v1';
+                }
                 $grandTotal += $totalHarga;
             }
 
@@ -204,7 +218,11 @@ class PenjualanKantorController extends Controller
                     'jenis' => $jenis,
                     'harga_modal_snapshot' => (int) $barang->harga_modal,
                     'total_nilai' => (int) $barang->harga_modal * $qty,
-                ];
+                ] + app(\App\Services\SaleCostSnapshot::class)->captureBonus($barang, $jenis);
+                if (config('features.custom_units', false)) {
+                    $bonus[array_key_last($bonus)]['nama_satuan'] = $barang->unitLabelForTransaction($jenis);
+                    $bonus[array_key_last($bonus)]['custom_unit_snapshot'] = 'custom-v1';
+                }
             }
 
             $diskonPotongan = (int) ($validated['diskon_potongan'] ?? 0);
@@ -418,9 +436,11 @@ class PenjualanKantorController extends Controller
         $penjualanKantor->items = $this->resolveLegacyOfficeItems($penjualanKantor->items ?? []);
         $stockAdjustments = $this->saleStockTotals($penjualanKantor->items, $ledger->bonus ?? []);
         $barangs = Barang::where(fn ($products) => $products->active()->orWhereIn('id', array_keys($stockAdjustments)))
+            ->when(config('features.custom_units', false), fn ($query) => $query->with('satuan'))
             ->orderBy('nama_barang')->get([
             'id',
             'nama_barang',
+            'id_satuan',
             'harga_modal',
             'harga_jual_dus',
             'harga_jual_pack',
@@ -432,7 +452,7 @@ class PenjualanKantorController extends Controller
         $jenisPembayarans = JenisPembayaran::orderBy('nama_jenis')->get();
         $incentiveSetting = SalesIncentiveSetting::current();
 
-        return view('penjualan-kantor.create', compact(
+        return view(config('features.custom_units', false) ? 'penjualan-kantor.create-custom' : 'penjualan-kantor.create', compact(
             'penjualanKantor',
             'outlets',
             'barangs',
@@ -576,12 +596,21 @@ class PenjualanKantorController extends Controller
                 ->unique()
                 ->sort()
                 ->values();
+            $unitConfigurations = collect();
+            if (config('features.custom_units', false)) {
+                $unitIds = Barang::whereIn('id', $affectedProductIds)->whereNotNull('id_satuan')->distinct()->pluck('id_satuan');
+                $unitConfigurations = \App\Models\Satuan::whereIn('id', $unitIds)->orderBy('id')->sharedLock()->get()->keyBy('id');
+            }
             $products = Barang::query()
                 ->whereIn('id', $affectedProductIds)
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('id');
+
+            if (config('features.custom_units', false)) {
+                $products->each(fn (Barang $barang) => $barang->setLockedUnitConfiguration($unitConfigurations, 'items'));
+            }
 
             if ($products->count() !== $affectedProductIds->count()) {
                 throw ValidationException::withMessages([
@@ -619,13 +648,15 @@ class PenjualanKantorController extends Controller
             $newUsage = $this->saleStockTotals($validated['items'], $newBonusRows);
             foreach ($affectedProductIds as $productId) {
                 $barang = $products->get($productId);
+                $returnedStock = false;
                 foreach (['dus', 'pack', 'pcs'] as $unit) {
                     $column = $this->stockColumnForUnit($unit);
-                    $current = (int) ($barang->{$column} ?? 0);
                     $delta = (int) ($oldUsage[$productId][$unit] ?? 0) - (int) ($newUsage[$productId][$unit] ?? 0);
                     if ($delta !== 0) {
                         \App\Services\MasterDataUsage::requireActive($barang, 'items');
                     }
+                    $returnedStock = $returnedStock || $delta > 0;
+                    $current = (int) ($barang->{$column} ?? 0);
                     $next = $current + $delta;
                     if ($next < 0) {
                         throw ValidationException::withMessages([
@@ -633,6 +664,9 @@ class PenjualanKantorController extends Controller
                         ]);
                     }
                     $barang->{$column} = $next;
+                }
+                if ($returnedStock) {
+                    $barang->normalizeCustomTwoUnitStock();
                 }
             }
 
@@ -662,7 +696,11 @@ class PenjualanKantorController extends Controller
                     'disc_2' => $disc2,
                     'total_harga' => $totalHarga,
                     'bonus' => [],
-                ];
+                ] + app(\App\Services\SaleCostSnapshot::class)->preserveOrCapture(
+                    collect($oldItems)->first(fn ($old) => (int) ($old['barang_id'] ?? 0) === (int) $barang->id),
+                    $barang, (string) $item['jenis'],
+                    (string) (collect($oldItems)->first(fn ($old) => (int) ($old['barang_id'] ?? 0) === (int) $barang->id)['jenis'] ?? $item['jenis'])
+                );
                 $subtotal += $totalHarga;
             }
 
@@ -672,6 +710,15 @@ class PenjualanKantorController extends Controller
                     $products,
                     "items.{$index}.bonus"
                 );
+                $oldParent = collect($oldItems)->first(fn ($old) => (int) ($old['barang_id'] ?? 0) === (int) $preparedItem['barang_id'] && strtolower((string) ($old['jenis'] ?? '')) === $preparedItem['jenis']);
+                foreach ($preparedItem['bonus'] as &$bonus) {
+                    $old = collect($oldParent['bonus'] ?? [])->first(fn ($old) => (int) ($old['barang_id'] ?? 0) === (int) $bonus['barang_id'] && strtolower((string) ($old['jenis'] ?? '')) === $bonus['jenis']);
+                    if ($old) {
+                        unset($bonus['profit_modal_snapshot'], $bonus['modal_unit_factor_snapshot'], $bonus['modal_pack_factor_snapshot'], $bonus['modal_pcs_factor_snapshot']);
+                        $bonus += app(\App\Services\SaleCostSnapshot::class)->preserveOrCaptureBonus($old, $products->get((int) $bonus['barang_id']), $bonus['jenis'], (string) ($old['jenis'] ?? $bonus['jenis']));
+                    }
+                }
+                unset($bonus);
             }
             unset($preparedItem);
 
@@ -680,6 +727,7 @@ class PenjualanKantorController extends Controller
                 $barang = $products->get((int) $bonus['barang_id']);
                 $qty = (int) $bonus['qty'];
                 $hargaModal = (int) $barang->harga_modal;
+                $old = collect($oldBonus)->first(fn ($old) => (int) ($old['barang_id'] ?? 0) === (int) $barang->id && strtolower((string) ($old['jenis'] ?? '')) === strtolower((string) $bonus['jenis']));
                 $preparedBonus[] = [
                     'barang_id' => $barang->id,
                     'nama_barang' => $barang->nama_barang,
@@ -687,7 +735,27 @@ class PenjualanKantorController extends Controller
                     'jenis' => Str::lower($bonus['jenis']),
                     'harga_modal_snapshot' => $hargaModal,
                     'total_nilai' => $hargaModal * $qty,
-                ];
+                ] + app(\App\Services\SaleCostSnapshot::class)->preserveOrCaptureBonus($old, $barang, (string) $bonus['jenis'], (string) ($old['jenis'] ?? $bonus['jenis']));
+            }
+            if (config('features.custom_units', false)) {
+                $itemLabels = new \App\Services\HistoricalUnitLabels($oldItems);
+                $itemBonusLabels = new \App\Services\HistoricalUnitLabels($oldItemBonuses->all());
+                $bonusLabels = new \App\Services\HistoricalUnitLabels($oldBonus);
+                foreach ($preparedItems as $index => &$preparedItem) {
+                    $preparedItem['nama_satuan'] = $itemLabels->label($products->get((int) $preparedItem['barang_id']), $preparedItem['jenis'], "items.{$index}.jenis");
+                    $preparedItem['custom_unit_snapshot'] = 'custom-v1';
+                    foreach ($preparedItem['bonus'] as $bonusIndex => &$bonus) {
+                        $bonus['nama_satuan'] = $itemBonusLabels->label($products->get((int) $bonus['barang_id']), $bonus['jenis'], "items.{$index}.bonus.{$bonusIndex}.jenis");
+                        $bonus['custom_unit_snapshot'] = 'custom-v1';
+                    }
+                    unset($bonus);
+                }
+                unset($preparedItem);
+                foreach ($preparedBonus as $index => &$bonus) {
+                    $bonus['nama_satuan'] = $bonusLabels->label($products->get((int) $bonus['barang_id']), $bonus['jenis'], "bonus.{$index}.jenis");
+                    $bonus['custom_unit_snapshot'] = 'custom-v1';
+                }
+                unset($bonus);
             }
             foreach ($products as $barang) {
                 $barang->grand_total = (int) $barang->qtystok * (int) $barang->harga_modal;
@@ -804,6 +872,10 @@ class PenjualanKantorController extends Controller
             ]);
         }
         \App\Services\MasterDataUsage::requireActive($barang, $field);
+        if (config('features.custom_units', false)) {
+            $barang->setLockedUnitConfiguration($this->transactionUnitConfigurations ?? collect(), $field);
+            $barang->requireSelectableUnit($unit, preg_replace('/\.qty$/', '.jenis', $field));
+        }
 
         $column = match ($unit) {
             'dus' => 'qtystok',
@@ -853,7 +925,11 @@ class PenjualanKantorController extends Controller
                 'jenis' => $jenis,
                 'harga_modal_snapshot' => $hargaModal,
                 'total_nilai' => $hargaModal * $qty,
-            ];
+            ] + app(\App\Services\SaleCostSnapshot::class)->captureBonus($barang, $jenis);
+            if (config('features.custom_units', false)) {
+                $preparedBonus[array_key_last($preparedBonus)]['nama_satuan'] = $barang->unitLabelForTransaction($jenis);
+                $preparedBonus[array_key_last($preparedBonus)]['custom_unit_snapshot'] = 'custom-v1';
+            }
         }
 
         return $preparedBonus;
@@ -883,7 +959,7 @@ class PenjualanKantorController extends Controller
                 'jenis' => Str::lower($bonus['jenis']),
                 'harga_modal_snapshot' => $hargaModal,
                 'total_nilai' => $hargaModal * $qty,
-            ];
+            ] + app(\App\Services\SaleCostSnapshot::class)->captureBonus($barang, (string) $bonus['jenis']);
         }
 
         return $preparedBonus;

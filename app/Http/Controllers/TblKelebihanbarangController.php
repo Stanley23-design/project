@@ -178,7 +178,7 @@ class TblKelebihanbarangController extends Controller
                         'fisik_tercatat' => $line->PHYSICAL_QTY === null
                             ? null
                             : (int) $line->PHYSICAL_QTY,
-                    ],
+                    ] + (data_get($info, 'custom_unit_snapshot') === 'custom-v1' ? ['custom_unit_snapshot' => 'custom-v1'] : []),
                 ]);
             }
 
@@ -775,6 +775,7 @@ class TblKelebihanbarangController extends Controller
         $barang = $this->lockedBarang($item);
         $column = $this->stockColumn((string) $item->JENIS);
         $barang->{$column} = (int) ($barang->{$column} ?? 0) + $qty;
+        $barang->normalizeCustomTwoUnitStock();
         $barang->grand_total = (int) $barang->qtystok * (int) $barang->harga_modal;
         $barang->save();
     }
@@ -783,6 +784,7 @@ class TblKelebihanbarangController extends Controller
     {
         $barang = $this->lockedBarang($item);
         $column = $this->stockColumn((string) $item->JENIS);
+        $barang->restoreCustomUnitForReversal((string) $item->JENIS, $qty);
         $available = (int) ($barang->{$column} ?? 0);
         if ($available < $qty) {
             throw ValidationException::withMessages([

@@ -91,6 +91,93 @@ function officeReturnPayload(array $context, int $qty = 2): array
     ];
 }
 
+it('rejects an unavailable custom return unit without creating return stock', function () {
+    config()->set('features.custom_units', true);
+    $context = returBarangOfficeContext();
+    $context['barang']->satuan->update(['custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => null, 'nama_pcs' => null]);
+    $payload = officeReturnPayload($context);
+    $payload['items'][0]['jenis'] = 'pack';
+    $this->actingAs($context['user'])->post(route('retur_barang.store'), $payload)->assertSessionHasErrors('items.0.jenis');
+    expect(ReturBarang::count())->toBe(0)->and(ReturStock::count())->toBe(0);
+});
+
+it('stores the custom unit label for a return', function () {
+    config()->set('features.custom_units', true);
+    $context = returBarangOfficeContext();
+    $context['barang']->satuan->update(['custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => null, 'nama_pcs' => null]);
+    $this->actingAs($context['user'])->post(route('retur_barang.store'), officeReturnPayload($context))->assertSessionHasNoErrors();
+    $retur = ReturBarang::with('items')->firstOrFail();
+    expect($retur->items->first()->nama_satuan)->toBe('Karung');
+    $this->get(route('retur_barang.show', $retur))->assertOk()->assertSee('Karung');
+    $this->get(route('retur_barang.stock'))->assertOk()->assertSee('Karung');
+    $this->get(route('retur_barang.distributor.create'))->assertOk()->assertSee('Karung');
+});
+
+it('rejects unavailable units when transferring warehouse stock to returns', function () {
+    config()->set('features.custom_units', true);
+    $context = returBarangOfficeContext();
+    $context['barang']->satuan->update(['custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => null, 'nama_pcs' => null]);
+    $context['barang']->update(['stok_sub' => 5]);
+    $this->actingAs($context['user'])->post(route('barang.send_to_retur_stock'), [
+        'barang_id' => $context['barang']->id, 'qty' => 1, 'jenis' => 'pack', 'tanggal_retur' => '2026-07-21 10:00:00',
+    ])->assertSessionHasErrors('jenis');
+    expect($context['barang']->fresh()->stok_sub)->toBe(5)->and(ReturBarang::count())->toBe(0);
+});
+
+it('keeps legacy return unit display unchanged even if an old stored label differs', function () {
+    config()->set('features.custom_units', false);
+    $context = returBarangOfficeContext();
+    $this->actingAs($context['user'])->post(route('retur_barang.store'), officeReturnPayload($context))->assertSessionHasNoErrors();
+    $retur = ReturBarang::with('items.stock')->firstOrFail();
+    $item = $retur->items->first();
+    $item->update(['nama_satuan' => 'OLD-LEGACY-LABEL']);
+    $item->stock->update(['nama_satuan' => 'OLD-LEGACY-LABEL']);
+    config()->set('features.custom_units', true);
+    $this->get(route('retur_barang.show', $retur))->assertOk()->assertDontSee('OLD-LEGACY-LABEL');
+    $this->get(route('retur_barang.stock'))->assertOk()->assertDontSee('OLD-LEGACY-LABEL');
+    $this->get(route('retur_barang.distributor.create'))->assertOk()->assertDontSee('OLD-LEGACY-LABEL');
+});
+
+it('preserves custom unit snapshots in the stock card when stock goes to return and back', function () {
+    config()->set('features.custom_units', true);
+    $context = returBarangOfficeContext();
+    $context['barang']->satuan->update(['custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => null, 'nama_pcs' => null]);
+    $this->actingAs($context['user'])->post(route('barang.send_to_retur_stock'), [
+        'barang_id' => $context['barang']->id, 'qty' => 1, 'jenis' => 'dus', 'tanggal_retur' => '2026-07-21 10:00:00',
+    ])->assertSessionHasNoErrors();
+    $retur = ReturBarang::firstOrFail();
+    $stock = ReturStock::firstOrFail();
+    $this->post(route('retur_barang.processes.store', $retur), [
+        'process_type' => ReturBarangProcess::TYPE_MAIN_STOCK, 'tanggal_proses' => '2026-07-21 11:00:00',
+        'items' => [['retur_stock_id' => $stock->id, 'qty' => 1]],
+    ])->assertSessionHasNoErrors();
+    $rows = app(\App\Queries\StockMovementQuery::class)->query($context['barang']->id, null, null)->get();
+    $process = ReturBarangProcess::firstOrFail();
+    expect($process->items()->firstOrFail()->info_barang['custom_unit_snapshot'] ?? null)->toBe('custom-v1');
+    expect($process->items()->firstOrFail()->nama_satuan)->toBe('Karung');
+    $returnRows = $rows->filter(fn ($row) => in_array($row->kode_nota, [$retur->kode_retur, $process->kode_proses], true));
+    expect($returnRows)->toHaveCount(2);
+    expect($returnRows->firstWhere('kode_nota', $retur->kode_retur)->jenis_satuan)->toBe('KARUNG');
+    expect($returnRows->firstWhere('kode_nota', $process->kode_proses)->jenis_satuan)->toBe('KARUNG');
+    expect($context['barang']->fresh()->qtystok)->toBe(5);
+});
+
+it('shows the saved custom unit on damaged-return detail and print', function () {
+    config()->set('features.custom_units', true);
+    $context = returBarangOfficeContext();
+    $context['barang']->satuan->update(['custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => null, 'nama_pcs' => null]);
+    $this->actingAs($context['user'])->post(route('retur_barang.store'), officeReturnPayload($context))->assertSessionHasNoErrors();
+    $retur = ReturBarang::firstOrFail();
+    $stock = ReturStock::firstOrFail();
+    $this->post(route('retur_barang.processes.store', $retur), [
+        'process_type' => ReturBarangProcess::TYPE_DAMAGED, 'tanggal_proses' => '2026-07-21 11:00:00',
+        'items' => [['retur_stock_id' => $stock->id, 'qty' => 1]],
+    ])->assertSessionHasNoErrors();
+    $process = ReturBarangProcess::firstOrFail();
+    $this->get(route('retur_barang.pemutihan.detail', $process))->assertOk()->assertSee('Karung');
+    $this->get(route('retur_barang.pemutihan.print', ['ids' => [$process->items()->firstOrFail()->id]]))->assertOk()->assertSee('Karung');
+});
+
 function returBarangOpenRoute(array $context): TblBarangkeluar
 {
     $driverStatus = StatusKaryawan::create(['nama_status_karyawan' => 'Driver Retur']);

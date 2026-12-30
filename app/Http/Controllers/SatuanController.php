@@ -9,6 +9,9 @@ class SatuanController extends Controller
 {
     public function index(Request $request)
     {
+        if (config('features.custom_units', false)) {
+            return app(CustomSatuanController::class)->index($request);
+        }
         $search = $request->search;
 
         $satuans = Satuan::when($search, function ($query) use ($search) {
@@ -25,6 +28,9 @@ class SatuanController extends Controller
 
     public function store(Request $request)
     {
+        if (config('features.custom_units', false)) {
+            return app(CustomSatuanController::class)->store($request);
+        }
         $validated = $request->validate([
             'dus' => 'nullable|integer|min:1',
             'pack' => 'nullable|integer|min:1',
@@ -39,6 +45,9 @@ class SatuanController extends Controller
 
     public function edit($id)
     {
+        if (config('features.custom_units', false)) {
+            return app(CustomSatuanController::class)->edit($id);
+        }
         $satuan = Satuan::findOrFail($id);
 
         return response()->json($satuan);
@@ -46,6 +55,9 @@ class SatuanController extends Controller
 
     public function update(Request $request, $id)
     {
+        if (config('features.custom_units', false)) {
+            return app(CustomSatuanController::class)->update($request, $id);
+        }
         $validated = $request->validate([
             'dus' => 'nullable|integer|min:1',
             'pack' => 'nullable|integer|min:1',
@@ -62,6 +74,9 @@ class SatuanController extends Controller
 
     public function destroy($id)
     {
+        if (config('features.custom_units', false)) {
+            return app(CustomSatuanController::class)->destroy($id);
+        }
         $satuan = Satuan::findOrFail($id);
 
         $satuan->delete();

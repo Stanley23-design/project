@@ -17,6 +17,100 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+it('freezes the modal and unit conversion on a new office nota when master data later changes', function () {
+    $context = officeUnitStockContext();
+    $context['user']->update(['is_admin' => true]);
+    $payload = ['kd_nota_beli' => 'PKN-FROZEN-COST', 'tanggal_penjualan' => '2026-12-30 10:00:00', 'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [['barang_id' => $context['mainProduct']->id, 'nama_barang' => $context['mainProduct']->nama_barang, 'qty' => 2, 'jenis' => 'pack', 'harga_jual' => 150]]];
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), $payload)->assertRedirect(route('penjualan_kantor.create'))->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::with(['outlet', 'tblPenjualankantor'])->firstOrFail();
+    expect($sale->items[0]['harga_modal_snapshot'] ?? null)->toBe(100);
+    $context['mainProduct']->update(['harga_modal' => 300]);
+    $context['mainProduct']->satuan->update(['pack' => 3]);
+    $products = Barang::with('satuan')->where('id', $context['mainProduct']->id)->get()->keyBy('id');
+    expect(app(\App\ProfitReportService::class)->partialOffice($sale, $products)['modal_barang'])->toBe(33);
+    $response = $this->actingAs(User::factory()->create(['is_admin' => true]))->get(route('laporan_profit.index', ['source' => 'kantor']))->assertOk();
+    expect($response->viewData('totalModal'))->toBe(33);
+});
+
+it('captures the original pack conversion when custom units are disabled', function () {
+    config(['features.custom_units' => false]);
+    $context = officeUnitStockContext();
+    $context['user']->update(['is_admin' => true]);
+    $payload = ['kd_nota_beli' => 'PKN-LEGACY-UNIT-COST', 'tanggal_penjualan' => '2026-12-30 10:00:00', 'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [['barang_id' => $context['mainProduct']->id, 'nama_barang' => $context['mainProduct']->nama_barang, 'qty' => 2, 'jenis' => 'pack', 'harga_jual' => 150]]];
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), $payload)->assertRedirect(route('penjualan_kantor.create'))->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    expect($sale->items[0]['modal_unit_factor_snapshot'] ?? null)->toBe(6);
+});
+
+it('preserves the original item modal when an office nota is edited after a master cost change', function () {
+    $context = officeUnitStockContext();
+    $context['user']->update(['is_admin' => true]);
+    $payload = ['kd_nota_beli' => 'PKN-EDIT-FROZEN', 'tanggal_penjualan' => '2026-12-30 10:00:00', 'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [['barang_id' => $context['mainProduct']->id, 'nama_barang' => $context['mainProduct']->nama_barang, 'qty' => 2, 'jenis' => 'pack', 'harga_jual' => 150]]];
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), $payload)->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    $context['mainProduct']->update(['harga_modal' => 300]);
+    $context['mainProduct']->satuan->update(['pack' => 3]);
+    $this->put(route('penjualan_kantor.update', $sale), $payload)->assertSessionHasNoErrors();
+    expect($sale->fresh()->items[0]['harga_modal_snapshot'] ?? null)->toBe(100)->and($sale->fresh()->items[0]['modal_unit_factor_snapshot'] ?? null)->toBe(6);
+});
+
+it('captures the new product modal when an office sale item is replaced', function () {
+    $context = officeUnitStockContext();
+    $context['user']->update(['is_admin' => true]);
+    $payload = ['kd_nota_beli' => 'PKN-REPLACE-COST', 'tanggal_penjualan' => '2026-12-30 10:00:00', 'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [['barang_id' => $context['mainProduct']->id, 'nama_barang' => $context['mainProduct']->nama_barang, 'qty' => 1, 'jenis' => 'pack', 'harga_jual' => 150]]];
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), $payload)->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    $payload['items'][0]['barang_id'] = $context['bonusProduct']->id;
+    $payload['items'][0]['nama_barang'] = $context['bonusProduct']->nama_barang;
+    $this->put(route('penjualan_kantor.update', $sale), $payload)->assertSessionHasNoErrors();
+    expect($sale->fresh()->items[0]['harga_modal_snapshot'] ?? null)->toBe(50)
+        ->and($context['mainProduct']->fresh()->stok_sub)->toBe(5)->and($context['bonusProduct']->fresh()->stok_sub)->toBe(2);
+});
+
+it('freezes item and nota bonus modal and conversions through office nota edits', function () {
+    $context = officeUnitStockContext();
+    $context['user']->update(['is_admin' => true]);
+    $bonus = ['barang_id' => $context['bonusProduct']->id, 'nama_barang' => $context['bonusProduct']->nama_barang, 'qty' => 1, 'jenis' => 'pack'];
+    $payload = ['kd_nota_beli' => 'PKN-BONUS-FROZEN', 'tanggal_penjualan' => '2026-12-30 10:00:00', 'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [['barang_id' => $context['mainProduct']->id, 'nama_barang' => $context['mainProduct']->nama_barang, 'qty' => 1, 'jenis' => 'pack', 'harga_jual' => 150, 'bonus' => [$bonus]]], 'bonus' => [$bonus]];
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), $payload)->assertRedirect(route('penjualan_kantor.create'))->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    $context['bonusProduct']->update(['harga_modal' => 100]);
+    $context['bonusProduct']->satuan->update(['pack' => 3]);
+    $this->put(route('penjualan_kantor.update', $sale), $payload)->assertSessionHasNoErrors();
+    $ledgerBonus = $sale->fresh()->tblPenjualankantor->bonus[0];
+    expect($ledgerBonus['harga_modal_snapshot'])->toBe(100)->and($ledgerBonus['total_nilai'])->toBe(100)->and($ledgerBonus['profit_modal_snapshot'])->toBe(50);
+    $response = $this->actingAs(User::factory()->create(['is_admin' => true]))->get(route('laporan_profit.index', ['source' => 'kantor']))->assertOk();
+    expect($response->viewData('totalBonus'))->toBe(16)->and($response->viewData('reports')->getCollection()->first()['bonus'])->toBe(16);
+});
+
+it('keeps bonus snapshots attached to the correct office item when another item adds the same bonus later', function () {
+    $context = officeUnitStockContext();
+    $context['user']->update(['is_admin' => true]);
+    $bonus = ['barang_id' => $context['bonusProduct']->id, 'nama_barang' => $context['bonusProduct']->nama_barang, 'qty' => 1, 'jenis' => 'pack'];
+    $payload = ['kd_nota_beli' => 'PKN-MULTI-BONUS-COST', 'tanggal_penjualan' => '2026-12-30 10:00:00', 'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [
+            ['barang_id' => $context['mainProduct']->id, 'nama_barang' => $context['mainProduct']->nama_barang, 'qty' => 1, 'jenis' => 'pack', 'harga_jual' => 150, 'bonus' => [$bonus]],
+            ['barang_id' => $context['bonusProduct']->id, 'nama_barang' => $context['bonusProduct']->nama_barang, 'qty' => 1, 'jenis' => 'pack', 'harga_jual' => 100],
+        ]];
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), $payload)->assertRedirect(route('penjualan_kantor.create'))->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    $context['bonusProduct']->update(['harga_modal' => 100]);
+    $payload['items'][1]['bonus'] = [$bonus];
+    $this->put(route('penjualan_kantor.update', $sale), $payload)->assertSessionHasNoErrors();
+    $context['bonusProduct']->update(['harga_modal' => 150]);
+    $this->put(route('penjualan_kantor.update', $sale), $payload)->assertSessionHasNoErrors();
+    $items = $sale->fresh()->items;
+    expect($items[0]['bonus'][0]['profit_modal_snapshot'])->toBe(50)
+        ->and($items[1]['bonus'][0]['profit_modal_snapshot'])->toBe(100);
+    $response = $this->actingAs(User::factory()->create(['is_admin' => true]))->get(route('laporan_profit.index', ['source' => 'kantor']))->assertOk();
+    expect($response->viewData('totalBonus'))->toBe(25);
+});
+
 it('loads and safely saves an imported office sale with a legacy product id', function () {
     $context = officeUnitStockContext();
     $item = [

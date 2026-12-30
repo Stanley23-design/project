@@ -1,0 +1,146 @@
+<?php
+
+use App\Models\User;
+use App\Models\Satuan;
+use App\Models\Barang;
+
+beforeEach(function () {
+    config()->set('features.custom_units', true);
+});
+
+it('keeps a manually opened custom unit as loose stock when editing a product', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => null, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'custom_units' => true]);
+    $product = Barang::create(['nama_barang' => 'Manual split', 'id_satuan' => $unit->id, 'qtystok' => 2, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 1000, 'harga_jual_dus' => 2000, 'grand_total' => 2000]);
+    $this->actingAs($user)->put('/barang/'.$product->id, ['id_satuan' => $unit->id, 'nama_barang' => $product->nama_barang, 'qtystok' => 1, 'stok_sub' => 10, 'stok_super_sub' => 0, 'harga_modal' => 1000, 'harga_jual_dus' => 2000])->assertSessionHasNoErrors();
+    expect($product->fresh()->qtystok)->toBe(1)->and($product->fresh()->stok_sub)->toBe(10);
+});
+
+it('does not recalculate existing selling prices when manually changing only custom stock', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => null, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'custom_units' => true]);
+    $product = Barang::create(['nama_barang' => 'Stock split price guard', 'id_satuan' => $unit->id, 'qtystok' => 2, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 1000, 'harga_jual_dus' => 2000, 'harga_jual_pack' => 177, 'harga_jual_pcs' => 31, 'grand_total' => 2000]);
+    $this->actingAs($user)->put('/barang/'.$product->id, ['id_satuan' => $unit->id, 'nama_barang' => $product->nama_barang, 'qtystok' => 1, 'stok_sub' => 10, 'stok_super_sub' => 0, 'harga_modal' => 1000, 'harga_jual_dus' => 2000])->assertSessionHasNoErrors();
+    expect($product->fresh()->harga_jual_dus)->toBe(2000)->and($product->fresh()->harga_jual_pack)->toBe(177)->and($product->fresh()->harga_jual_pcs)->toBe(31);
+});
+
+it('does not normalize unchanged stock when editing a three-level custom product name', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => 100, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'nama_pcs' => 'Biji', 'custom_units' => true]);
+    $product = Barang::create(['nama_barang' => 'Before name edit', 'id_satuan' => $unit->id, 'qtystok' => 2, 'stok_sub' => 25, 'stok_super_sub' => 0, 'harga_modal' => 1000, 'harga_jual_dus' => 2000, 'grand_total' => 2000]);
+    $this->actingAs($user)->put('/barang/'.$product->id, ['id_satuan' => $unit->id, 'nama_barang' => 'After name edit', 'qtystok' => 2, 'stok_sub' => 25, 'stok_super_sub' => 0, 'harga_modal' => 1000, 'harga_jual_dus' => 2000])->assertSessionHasNoErrors();
+    expect($product->fresh()->qtystok)->toBe(2)->and($product->fresh()->stok_sub)->toBe(25);
+});
+
+it('allows custom unit names with unused levels left empty', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $this->actingAs($user)->post('/satuan/store', [
+        'dus' => 1, 'pack' => 10, 'pcs' => null,
+        'nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'nama_pcs' => null,
+        'custom_units' => 1,
+    ])->assertRedirect('/satuan');
+    $this->get('/satuan')->assertOk()->assertSee('Karung')->assertSee('Ikat');
+    $this->assertDatabaseHas('satuans', ['nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'nama_pcs' => null]);
+});
+
+it('preserves all three legacy unit options even when an old conversion is empty', function () {
+    $unit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => null]);
+    expect(array_keys($unit->unitOptions()))->toBe(['dus', 'pack', 'pcs'])
+        ->and($unit->labelFor('dus'))->toBe('Dus')
+        ->and($unit->labelFor('pcs'))->toBe('Pcs');
+});
+
+it('allows renaming a legacy configuration without changing its existing largest quantity', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 2, 'pack' => 10, 'pcs' => 100]);
+    $this->actingAs($user)->put('/satuan/'.$unit->id, [
+        'custom_units' => 1, 'dus' => 2, 'nama_dus' => 'Karung',
+        'pack' => 10, 'nama_pack' => 'Ikat', 'pcs' => 100, 'nama_pcs' => 'Pcs',
+    ])->assertSessionHasNoErrors();
+    expect($unit->fresh()->dus)->toBe(2)->and($unit->fresh()->labelFor('dus'))->toBe('Karung');
+});
+
+it('can rename a grandfathered legacy unit again when its conversion was already empty', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => null]);
+    Barang::create(['nama_barang' => 'Legacy null conversion', 'id_satuan' => $unit->id, 'qtystok' => 2, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 100, 'harga_jual_dus' => 200, 'grand_total' => 200]);
+    $payload = ['custom_units' => 1, 'dus' => 1, 'nama_dus' => 'Karung', 'pack' => 10, 'nama_pack' => 'Ikat', 'pcs' => null, 'nama_pcs' => 'Pcs'];
+    $this->actingAs($user)->put('/satuan/'.$unit->id, $payload)->assertSessionHasNoErrors();
+    $payload['nama_dus'] = 'Karton';
+    $this->put('/satuan/'.$unit->id, $payload)->assertSessionHasNoErrors();
+    expect($unit->fresh()->labelFor('dus'))->toBe('Karton')->and($unit->fresh()->pcs)->toBeNull();
+});
+
+it('rejects a named optional unit without a conversion quantity', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $this->actingAs($user)->from('/satuan')->post('/satuan/store', [
+        'custom_units' => 1, 'dus' => 1, 'nama_dus' => 'Karung',
+        'pack' => null, 'nama_pack' => 'Ikat', 'pcs' => null, 'nama_pcs' => null,
+    ])->assertSessionHasErrors('pack');
+    $this->assertDatabaseCount('satuans', 0);
+});
+
+it('does not change conversion quantities on a Satuan assigned to a product', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => 100]);
+    Barang::create(['nama_barang' => 'Stock guard', 'id_satuan' => $unit->id, 'qtystok' => 2, 'stok_sub' => 1, 'stok_super_sub' => 0, 'harga_modal' => 100, 'harga_jual_dus' => 200, 'grand_total' => 200]);
+    $this->actingAs($user)->from('/satuan')->put('/satuan/'.$unit->id, [
+        'custom_units' => 1, 'dus' => 1, 'nama_dus' => 'Karung',
+        'pack' => 12, 'nama_pack' => 'Ikat', 'pcs' => 120, 'nama_pcs' => 'Pcs',
+    ])->assertSessionHasErrors('pack');
+    expect($unit->fresh()->pack)->toBe(10)->and($unit->fresh()->pcs)->toBe(100);
+});
+
+it('prevents deleting a unit configuration used by a product', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => 100]);
+    $barang = Barang::create(['nama_barang' => 'Stock guard', 'id_satuan' => $unit->id, 'qtystok' => 2, 'stok_sub' => 1, 'stok_super_sub' => 0, 'harga_modal' => 100, 'harga_jual_dus' => 200, 'grand_total' => 200]);
+    $this->actingAs($user)->from('/satuan')->delete('/satuan/'.$unit->id)->assertSessionHasErrors();
+    expect($barang->fresh()->id_satuan)->toBe($unit->id);
+    $this->assertDatabaseHas('satuans', ['id' => $unit->id]);
+});
+
+it('shows the configured product unit names in Data Barang without changing quantities or prices', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => null, 'custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat']);
+    $barang = Barang::create(['nama_barang' => 'Custom product', 'id_satuan' => $unit->id, 'qtystok' => 2, 'stok_sub' => 1, 'stok_super_sub' => 0, 'harga_modal' => 100, 'harga_jual_dus' => 200, 'harga_jual_pack' => 20, 'grand_total' => 200]);
+    $this->actingAs($user)->get('/barang')->assertOk()->assertSee('Custom product')->assertSee('Karung')->assertSee('Ikat');
+    expect($barang->fresh()->qtystok)->toBe(2)->and($barang->fresh()->stok_sub)->toBe(1)->and($barang->fresh()->harga_jual_dus)->toBe(200);
+});
+
+it('preserves stock and existing prices when assigning equivalent custom unit names', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $oldUnit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => 100]);
+    $newUnit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => 100, 'custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'nama_pcs' => 'Biji']);
+    $product = Barang::create(['nama_barang' => 'Existing stock', 'id_satuan' => $oldUnit->id, 'qtystok' => 2, 'stok_sub' => 25, 'stok_super_sub' => 0, 'harga_modal' => 1000, 'harga_jual_dus' => 2000, 'harga_jual_pack' => 177, 'harga_jual_pcs' => 31, 'grand_total' => 2000]);
+    $this->actingAs($user)->put('/barang/'.$product->id, ['id_satuan' => $newUnit->id, 'nama_barang' => $product->nama_barang, 'qtystok' => 2, 'stok_sub' => 25, 'stok_super_sub' => 0, 'harga_modal' => 1000, 'harga_jual_dus' => 2000])->assertSessionHasNoErrors();
+    $product->refresh();
+    expect($product->id_satuan)->toBe($newUnit->id)->and($product->qtystok)->toBe(2)->and($product->stok_sub)->toBe(25)
+        ->and($product->harga_jual_dus)->toBe(2000)->and($product->harga_jual_pack)->toBe(177)->and($product->harga_jual_pcs)->toBe(31);
+});
+
+it('rejects incompatible unit conversions for a product with existing stock', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $oldUnit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => 100]);
+    $newUnit = Satuan::create(['dus' => 1, 'pack' => 12, 'pcs' => 120, 'custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'nama_pcs' => 'Biji']);
+    $product = Barang::create(['nama_barang' => 'Protected stock', 'id_satuan' => $oldUnit->id, 'qtystok' => 2, 'stok_sub' => 3, 'stok_super_sub' => 0, 'harga_modal' => 1000, 'harga_jual_dus' => 2000, 'harga_jual_pack' => 177, 'harga_jual_pcs' => 31, 'grand_total' => 2000]);
+    $this->actingAs($user)->from('/barang')->put('/barang/'.$product->id, ['id_satuan' => $newUnit->id, 'nama_barang' => $product->nama_barang, 'qtystok' => 2, 'stok_sub' => 3, 'stok_super_sub' => 0, 'harga_modal' => 1000, 'harga_jual_dus' => 2000])->assertSessionHasErrors('id_satuan');
+    $product->refresh();
+    expect($product->id_satuan)->toBe($oldUnit->id)->and($product->qtystok)->toBe(2)->and($product->stok_sub)->toBe(3)->and($product->harga_jual_pack)->toBe(177);
+});
+
+it('rejects stock entered into an unused custom unit', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => null, 'custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat']);
+    $this->actingAs($user)->from('/barang')->post('/barang/store', ['id_satuan' => $unit->id, 'nama_barang' => 'Invalid hidden stock', 'qtystok' => 0, 'stok_sub' => 0, 'stok_super_sub' => 1, 'harga_modal' => 1000, 'harga_jual_dus' => 2000])->assertSessionHasErrors('stok_super_sub');
+    $this->assertDatabaseMissing('barangs', ['nama_barang' => 'Invalid hidden stock']);
+});
+
+it('renames a used custom unit without changing product stock or prices', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => 100, 'custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'nama_pcs' => 'Biji']);
+    $product = Barang::create(['nama_barang' => 'Existing renamed unit', 'id_satuan' => $unit->id, 'qtystok' => 2, 'stok_sub' => 3, 'stok_super_sub' => 4, 'harga_modal' => 1000, 'harga_jual_dus' => 2000, 'harga_jual_pack' => 177, 'harga_jual_pcs' => 31, 'grand_total' => 2000]);
+    $before = $product->fresh()->only(['qtystok', 'stok_sub', 'stok_super_sub', 'harga_modal', 'harga_jual_dus', 'harga_jual_pack', 'harga_jual_pcs', 'grand_total']);
+    $this->actingAs($user)->put('/satuan/'.$unit->id, ['custom_units' => 1, 'dus' => 1, 'nama_dus' => 'Karton', 'pack' => 10, 'nama_pack' => 'Bundel', 'pcs' => 100, 'nama_pcs' => 'Biji'])->assertSessionHasNoErrors();
+    expect($product->fresh()->only(array_keys($before)))->toBe($before)->and($unit->fresh()->labelFor('pack'))->toBe('Bundel');
+});

@@ -59,7 +59,7 @@ try {
         'tanggal_penjualan' => '2026-10-09 12:00:00', 'items' => json_encode($items), 'grand_total' => 0]);
     DB::table('tbl_penjualankantor')->insert(['kd_nota_beli' => 'PK-MYSQL', 'nama_user' => 'Test',
         'diskon_potongan' => 24, 'bonus' => json_encode([['qty' => 2, 'harga_snapshot' => 7]])]);
-    $expected = ['harga_jual' => 1203, 'modal_barang' => 100, 'bonus' => 20, 'bonus_disc' => 88, 'profit' => 995];
+    $expected = ['harga_jual' => 1203, 'modal_barang' => 100, 'bonus' => 20, 'bonus_disc' => 87, 'profit' => 996];
     $actual = app(ProfitReportQuery::class)->totals(['source' => 'kantor']);
     $check($actual === $expected, 'MySQL office discount/cost/zero/null formula parity');
     $reference = app(ProfitReportService::class)->calculateOffice(PenjualanKantor::with('tblPenjualankantor')->first(), collect());
@@ -86,7 +86,7 @@ try {
         'info_barang' => json_encode(['harga_modal_snapshot' => 500])]);
     DB::table('penjualan_sales_bonuses')->insert(['penjualan_sales_id' => 1, 'barang_keluar_item_id' => 1,
         'barang_id' => 1, 'qty' => 1, 'jenis' => 'dus', 'nama_satuan' => 'DUS', 'total_nilai' => 20]);
-    $salesExpected = ['harga_jual' => 910, 'modal_barang' => 265, 'bonus' => 40, 'bonus_disc' => 113, 'profit' => 492];
+    $salesExpected = ['harga_jual' => 910, 'modal_barang' => 2225, 'bonus' => 40, 'bonus_disc' => 113, 'profit' => -1468];
     $check(app(ProfitReportQuery::class)->totals(['source' => 'sales']) === $salesExpected, 'MySQL sales regular/return/master/orphan/PPN/bonuses parity');
     $salesReference = app(ProfitReportService::class)->calculateSales(\App\Models\PenjualanSales::with([
         'items.barang', 'items.itemBonuses', 'returItems.barang', 'bonuses'])->first());

@@ -20,6 +20,29 @@ function stockPerformanceContext(): array
     return compact('user', 'product', 'supplier');
 }
 
+it('uses marked custom unit snapshots while preserving the unit display of legacy movements', function () {
+    $context = stockPerformanceContext();
+    foreach ([['PB-CUSTOM', 'Ikat', true], ['PB-LEGACY', 'Old legacy label', false]] as [$code, $label, $custom]) {
+        $item = ['barang_id' => $context['product']->id, 'nama_barang' => 'Stock product', 'qty' => 1, 'jenis' => 'pack', 'nama_satuan' => $label, 'harga_beli' => 100];
+        if ($custom) $item['custom_unit_snapshot'] = 'custom-v1';
+        DB::table('pembelian_barangs')->insert(['kd_nota_p' => $code, 'distributor_id' => $context['supplier']->id, 'created_at' => '2026-10-09 12:00:00', 'items' => json_encode([$item]), 'bonus' => '[]']);
+    }
+    $rows = app(StockMovementQuery::class)->query($context['product']->id, null, null)->get()->keyBy('kode_nota');
+    expect($rows['PB-CUSTOM']->jenis_satuan)->toBe('IKAT')->and($rows['PB-LEGACY']->jenis_satuan)->toBe('PACK');
+});
+
+it('shows marked custom dispatch unit names but keeps legacy dispatch unit displays', function () {
+    $context = stockPerformanceContext();
+    foreach ([['BK-CUSTOM', 'Ikat', true], ['BK-LEGACY', 'Old legacy label', false]] as $index => [$code, $label, $custom]) {
+        $id = DB::table('tbl_barangkeluar')->insertGetId(['NO_NOTA_K' => $index + 1, 'KD_NOTA_K' => $code, 'TGL_TRANSAKSI' => '2026-10-09', 'WKT_TRANSAKSI' => '09:00:00']);
+        $info = ['nama_barang' => 'Stock product'];
+        if ($custom) $info['custom_unit_snapshot'] = 'custom-v1';
+        DB::table('tbl_keranjangbarangkeluar')->insert(['BARANG_KELUAR_ID' => $id, 'KD_NOTA_K' => $code, 'ID_BARANG' => $context['product']->id, 'QTY' => 1, 'SISA_QTY' => 1, 'JENIS' => 'pack', 'NAMA_SATUAN' => $label, 'INFO_BARANG' => json_encode($info)]);
+    }
+    $rows = app(StockMovementQuery::class)->query($context['product']->id, null, null)->get()->keyBy('kode_nota');
+    expect($rows['BK-CUSTOM']->jenis_satuan)->toBe('IKAT')->and($rows['BK-LEGACY']->jenis_satuan)->toBe('PACK');
+});
+
 it('paginates movements without hydrating all purchase headers', function () {
     $context = stockPerformanceContext();
     for ($i = 1; $i <= 30; $i++) {
@@ -94,6 +117,22 @@ it('includes surplus stock returns but not surplus outlet sale instruments', fun
     $rows = $this->actingAs($context['user'])->get(route('barang.stock_history'))->assertOk()->viewData('rows');
     expect($rows->total())->toBe(1)->and($rows->items()[0]['qty'])->toBe(3)
         ->and($rows->items()[0]['status'])->toBe('Masuk');
+});
+
+it('shows custom snapshots for shortage and surplus stock returns without rewriting legacy labels', function () {
+    $context = stockPerformanceContext();
+    $route = DB::table('tbl_barangkeluar')->insertGetId(['NO_NOTA_K' => 1, 'KD_NOTA_K' => 'BK-MARKED', 'TGL_TRANSAKSI' => '2026-10-09', 'WKT_TRANSAKSI' => '09:00:00']);
+    $line = DB::table('tbl_keranjangbarangkeluar')->insertGetId(['BARANG_KELUAR_ID' => $route, 'KD_NOTA_K' => 'BK-MARKED', 'ID_BARANG' => $context['product']->id, 'QTY' => 2, 'SISA_QTY' => 2, 'JENIS' => 'pack', 'NAMA_SATUAN' => 'Ikat', 'INFO_BARANG' => json_encode(['custom_unit_snapshot' => 'custom-v1'])]);
+    $short = DB::table('kekurangan_barangs')->insertGetId(['kode_kekurangan' => 'KB-MARKED', 'barang_keluar_id' => $route, 'kd_nota_k' => 'BK-MARKED', 'tanggal_rekonsiliasi' => '2026-10-09 10:00:00']);
+    $shortItem = DB::table('kekurangan_barang_items')->insertGetId(['kekurangan_barang_id' => $short, 'barang_keluar_item_id' => $line, 'barang_id' => $context['product']->id, 'expected_qty' => 2, 'physical_qty' => 1, 'shortage_qty' => 1, 'jenis' => 'pack', 'nama_satuan' => 'Ikat', 'info_barang' => json_encode(['nama_barang' => 'Stock product', 'custom_unit_snapshot' => 'custom-v1'])]);
+    $shortProcess = DB::table('kekurangan_barang_processes')->insertGetId(['kekurangan_barang_id' => $short, 'reference_code' => 'KS-MARKED', 'resolution_type' => 'return_stock', 'transaction_at' => '2026-10-09 11:00:00']);
+    DB::table('kekurangan_barang_resolutions')->insert(['item_id' => $shortItem, 'process_id' => $shortProcess, 'reference_code' => 'KS-MARKED', 'resolution_type' => 'return_stock', 'qty' => 1]);
+    $extra = DB::table('tbl_kelebihanbarang')->insertGetId(['KD_NOTA_KB' => 'LB-MARKED']);
+    $extraItem = DB::table('tbl_keranjang_kelebihanbarang')->insertGetId(['KELEBIHAN_BARANG_ID' => $extra, 'BARANG_KELUAR_ITEM_ID' => $line, 'KD_NOTA_KB' => 'LB-MARKED', 'ID_BARANG' => $context['product']->id, 'QTY' => 1, 'JENIS' => 'pack', 'NAMA_SATUAN' => 'Ikat', 'INFO_BARANG' => json_encode(['custom_unit_snapshot' => 'custom-v1'])]);
+    $extraProcess = DB::table('tbl_proseskelebihanbarang')->insertGetId(['KELEBIHAN_BARANG_ID' => $extra, 'KD_NOTA_KB' => 'LB-MARKED', 'TIPE_PROSES' => 'return_stock', 'TGL_TRANSAKSI' => '2026-10-09', 'WKT_TRANSAKSI' => '11:00:00']);
+    DB::table('tbl_keranjangproseskelebihan')->insert(['PROSES_KELEBIHAN_ID' => $extraProcess, 'KELEBIHAN_BARANG_ITEM_ID' => $extraItem, 'KD_NOTA_KB' => 'LB-MARKED', 'ID_BARANG' => $context['product']->id, 'NAMA_BARANG' => 'Stock product', 'NAMA_SATUAN' => 'Ikat', 'QTY' => 1, 'JENIS' => 'pack']);
+    $rows = app(StockMovementQuery::class)->query($context['product']->id, null, null)->get()->keyBy('kode_nota');
+    expect($rows['KS-MARKED']->jenis_satuan)->toBe('IKAT')->and($rows['LB-MARKED']->jenis_satuan)->toBe('IKAT');
 });
 
 it('selects page identities without computing monetary snapshot payloads', function () {

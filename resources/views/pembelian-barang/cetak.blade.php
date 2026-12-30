@@ -175,7 +175,7 @@
                         <td class="text-center">{{ $index + 1 }}</td>
                         <td><span class="item-name">{{ $item['nama_barang'] ?? '-' }}</span></td>
                         <td class="text-center">{{ $item['qty'] ?? 0 }}</td>
-                        <td class="text-center">{{ strtoupper($item['satuan'] ?? $item['jenis'] ?? '-') }}</td>
+                        <td class="text-center">{{ (($item['custom_unit_snapshot'] ?? null) === 'custom-v1' ? ($item['nama_satuan'] ?? strtoupper($item['satuan'] ?? $item['jenis'] ?? '-')) : strtoupper($item['satuan'] ?? $item['jenis'] ?? '-')) }}</td>
                         <td class="text-right">Rp {{ number_format((int) ($item['harga_beli'] ?? 0), 0, ',', '.') }},-</td>
                         <td class="discount">{{ $discountParts ? implode(' + ', $discountParts) : '-' }}</td>
                         <td class="text-right">Rp {{ number_format((int) ($item['total_harga'] ?? 0), 0, ',', '.') }},-</td>
@@ -184,7 +184,7 @@
                         @if((int) ($bonus['qty'] ?? 0) > 0)
                             <tr class="bonus-row">
                                 <td></td>
-                                <td colspan="6"><strong>Bonus item:</strong> {{ $bonus['nama_barang'] ?? '-' }} — {{ $bonus['qty'] ?? 0 }} {{ strtoupper($bonus['jenis'] ?? '-') }}</td>
+                                <td colspan="6"><strong>Bonus item:</strong> {{ $bonus['nama_barang'] ?? '-' }} — {{ $bonus['qty'] ?? 0 }} {{ (($bonus['custom_unit_snapshot'] ?? null) === 'custom-v1' ? ($bonus['nama_satuan'] ?? strtoupper($bonus['jenis'] ?? '-')) : strtoupper($bonus['jenis'] ?? '-')) }}</td>
                             </tr>
                         @endif
                     @endforeach
@@ -209,7 +209,7 @@
                         <tr>
                             <td class="item-name">{{ $bonus['nama_barang'] ?? '-' }}</td>
                             <td class="text-center">{{ $bonus['qty'] ?? 0 }}</td>
-                            <td class="text-center">{{ strtoupper($bonus['jenis'] ?? '-') }}</td>
+                            <td class="text-center">{{ (($bonus['custom_unit_snapshot'] ?? null) === 'custom-v1' ? ($bonus['nama_satuan'] ?? strtoupper($bonus['jenis'] ?? '-')) : strtoupper($bonus['jenis'] ?? '-')) }}</td>
                         </tr>
                     @endforeach
                 </tbody>

@@ -42,13 +42,13 @@ it('hydrates only the selected profit page while keeping full filtered totals', 
         ->and($response->viewData('totalHargaJual'))->toBe(24000)
         ->and($response->viewData('totalModal'))->toBe(3600)
         ->and($response->viewData('totalBonus'))->toBe(1200)
-        ->and($response->viewData('totalBonusDisc'))->toBe(4500)
-        ->and($response->viewData('totalProfit'))->toBe(14700);
+        ->and($response->viewData('totalBonusDisc'))->toBe(4470)
+        ->and($response->viewData('totalProfit'))->toBe(14730);
     $second = $this->get(route('laporan_profit.index', ['page' => 2]))->assertOk();
     expect($response->viewData('reports')->getCollection()->pluck('nota')
         ->intersect($second->viewData('reports')->getCollection()->pluck('nota')))->toBeEmpty();
     expect($this->get(route('laporan_profit.index', ['search' => 'PK-PROFIT-30']))
-        ->assertOk()->viewData('totalProfit'))->toBe(490);
+        ->assertOk()->viewData('totalProfit'))->toBe(491);
     expect($this->get(route('laporan_profit.index', ['from_date' => '2026-10-10']))
         ->assertOk()->viewData('reports')->total())->toBe(0);
 });
@@ -70,8 +70,8 @@ it('aggregates office costs discounts and bonus null versus zero exactly like th
         ['qty' => 2, 'harga_snapshot' => 7], ['qty' => 1, 'total_nilai' => 0, 'harga_snapshot' => 99]])]);
     $sale = PenjualanKantor::with(['outlet', 'tblPenjualankantor'])->first();
     $reference = app(ProfitReportService::class)->calculateOffice($sale, collect([$product->id => $product]));
-    // 303+800+100+100 gross; 6+38+20+24 discount; 0+80+60+20 cost; 6+14 bonus.
-    $expected = ['harga_jual' => 1303, 'modal_barang' => 160, 'bonus' => 20, 'bonus_disc' => 88, 'profit' => 1035];
+    // 303+800+100+100 gross; 63+24 discount; 0+80+60+20 cost; 6+14 bonus.
+    $expected = ['harga_jual' => 1303, 'modal_barang' => 160, 'bonus' => 20, 'bonus_disc' => 87, 'profit' => 1036];
     foreach ($expected as $key => $value) {
         expect($reference[$key])->toBe($value);
     }
@@ -101,7 +101,7 @@ it('keeps sales cost precedence ppn discounts and independent bonus totals witho
     DB::table('penjualan_sales_bonuses')->insert(['penjualan_sales_id' => $sale,
         'barang_keluar_item_id' => $line, 'barang_id' => $product->id, 'qty' => 1, 'jenis' => 'dus',
         'nama_satuan' => 'DUS', 'total_nilai' => 20]);
-    // Return resale is a sale line too; current master cost overrides its older snapshot.
+    // Return resale is a sale line too; the transaction snapshot takes precedence over current master cost.
     $return = \App\Models\ReturBarang::create(['kode_retur' => 'RET-PROFIT', 'source_type' => 'sales',
         'outlet_id' => $outlet->id, 'nama_user' => 'Tester', 'tanggal_retur' => '2026-10-09']);
     $process = $return->processes()->create(['kode_proses' => 'RTP-PROFIT', 'process_type' => 'resale',
@@ -119,7 +119,7 @@ it('keeps sales cost precedence ppn discounts and independent bonus totals witho
         'info_barang' => json_encode(['harga_modal_snapshot' => 500])]);
     $reference = app(ProfitReportService::class)->calculateSales(\App\Models\PenjualanSales::with([
         'outlet', 'items.barang', 'items.itemBonuses', 'bonuses', 'returItems.barang'])->find($sale));
-    $expected = ['harga_jual' => 910, 'modal_barang' => 265, 'bonus' => 40, 'bonus_disc' => 113, 'profit' => 492];
+    $expected = ['harga_jual' => 910, 'modal_barang' => 2225, 'bonus' => 40, 'bonus_disc' => 113, 'profit' => -1468];
     foreach ($expected as $key => $value) {
         expect($reference[$key])->toBe($value);
     }

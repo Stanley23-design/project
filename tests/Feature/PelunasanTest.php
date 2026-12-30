@@ -16,6 +16,40 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+it('gives piutang print payment columns more writing space without losing the outlet column', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $balance = FinancialBalance::create([
+        'account_type' => FinancialBalance::TYPE_RECEIVABLE,
+        'source_type' => FinancialBalance::SOURCE_ROUTE_SALE,
+        'source_id' => 81001,
+        'source_code' => 'PJS-WIDTH-TEST',
+        'party_name' => 'Outlet Print Test',
+        'transaction_date' => '2026-12-01 10:00:00',
+        'payment_type' => 'Kredit',
+        'original_amount' => 100000,
+        'paid_amount' => 0,
+        'deduction_amount' => 0,
+        'remaining_amount' => 100000,
+        'status' => FinancialBalance::STATUS_UNPAID,
+    ]);
+    $response = $this->actingAs($user)->get(route('pelunasan.print', [
+        'jenis' => FinancialBalance::TYPE_RECEIVABLE, 'ids' => [$balance->id],
+    ]))->assertOk()->assertSee('Outlet Print Test')->assertSee('Rp 100.000');
+    $document = new DOMDocument();
+    @$document->loadHTML($response->getContent());
+    $columns = (new DOMXPath($document))->query('//table/colgroup/col');
+    expect($columns->length)->toBe(7);
+    $widths = [];
+    foreach ($columns as $column) {
+        preg_match('/width\s*:\s*(\d+)%/', $column->getAttribute('style'), $match);
+        $widths[] = (int) ($match[1] ?? 0);
+    }
+    expect(array_sum($widths))->toBe(100)
+        ->and($widths[2])->toBeGreaterThanOrEqual(20)
+        ->and(min(array_slice($widths, 4)))->toBeGreaterThanOrEqual(11)
+        ->and(array_sum(array_slice($widths, 4)))->toBeGreaterThanOrEqual(36);
+});
+
 it('keeps a cash purchase out of status utang while its nota detail remains printable', function () {
     $user = User::factory()->create();
     $supplier = Distributor::create([

@@ -425,6 +425,44 @@ it('resolves a closing shortage through stock return, sales, and outlet responsi
         ->and($context['barang']->fresh()->qtystok)->toBe(7);
 });
 
+it('converts a custom two-unit shortage return and reverses it safely on cancellation', function () {
+    config()->set('features.custom_units', true);
+    $context = barangKeluarTestContext();
+    $context['barang']->satuan->update(['custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'nama_pcs' => null, 'pcs' => null]);
+    $context['barang']->update(['qtystok' => 1, 'stok_sub' => 12, 'stok_super_sub' => 0]);
+    $this->actingAs($context['user'])->post(route('tbl_barangkeluar.store'), [
+        'KD_NOTA_K' => 'BK-PMD/0726-0099', 'ID_WILAYAH' => $context['wilayah']->id,
+        'ID_SUPIR' => $context['driver']->id, 'ID_SALES' => $context['sales']->id, 'NO_PLAT' => 'DD 9999 XY',
+        'items' => [['barang_id' => $context['barang']->id, 'qty' => 4, 'jenis' => 'pack']],
+    ])->assertSessionHasNoErrors();
+    $route = TblBarangkeluar::firstOrFail();
+    $line = $route->items()->firstOrFail();
+    $this->post(route('kekurangan_barang.store'), ['barang_keluar_id' => $route->id, 'tanggal_rekonsiliasi' => now()->format('Y-m-d H:i:s'), 'items' => [['item_id' => $line->id, 'qty' => 2]]])->assertSessionHasNoErrors();
+    $shortage = $route->fresh()->kekuranganBarang;
+    $this->post(route('kekurangan_barang.resolutions.store', $shortage), ['item_id' => $shortage->items->first()->id, 'resolution_type' => KekuranganBarangResolution::TYPE_RETURN_STOCK, 'qty' => 2])->assertSessionHasNoErrors();
+    expect($context['barang']->fresh()->qtystok)->toBe(2)->and($context['barang']->fresh()->stok_sub)->toBe(0);
+    $process = KekuranganBarangProcess::where('resolution_type', KekuranganBarangResolution::TYPE_RETURN_STOCK)->firstOrFail();
+    $this->post(route('kekurangan_barang.processes.cancel', $process))->assertSessionHasNoErrors();
+    expect($context['barang']->fresh()->qtystok)->toBe(1)->and($context['barang']->fresh()->stok_sub)->toBe(8);
+});
+
+it('converts complete custom smaller units when a delivery is closed', function () {
+    config()->set('features.custom_units', true);
+    $context = barangKeluarTestContext();
+    $context['barang']->satuan->update(['custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'nama_pcs' => null, 'pcs' => null]);
+    $context['barang']->update(['qtystok' => 1, 'stok_sub' => 12, 'stok_super_sub' => 0]);
+    $this->actingAs($context['user'])->post(route('tbl_barangkeluar.store'), [
+        'KD_NOTA_K' => 'BK-PMD/0726-0098', 'ID_WILAYAH' => $context['wilayah']->id,
+        'ID_SUPIR' => $context['driver']->id, 'ID_SALES' => $context['sales']->id, 'NO_PLAT' => 'DD 9998 XY',
+        'items' => [['barang_id' => $context['barang']->id, 'qty' => 4, 'jenis' => 'pack']],
+    ])->assertSessionHasNoErrors();
+    $route = TblBarangkeluar::firstOrFail();
+    $line = $route->items()->firstOrFail();
+    $this->post(route('kekurangan_barang.store'), ['barang_keluar_id' => $route->id, 'tanggal_rekonsiliasi' => now()->format('Y-m-d H:i:s'), 'items' => [['item_id' => $line->id, 'qty' => 2]]])->assertSessionHasNoErrors();
+    $this->post(route('tbl_barangkeluar.closing', $route), ['sisa_stok' => [['item_id' => $line->id, 'qty' => 2]]])->assertSessionHasNoErrors();
+    expect($context['barang']->fresh()->qtystok)->toBe(2)->and($context['barang']->fresh()->stok_sub)->toBe(0);
+});
+
 it('rejects a manual shortage after closing restores stock to the warehouse', function () {
     $context = barangKeluarTestContext();
 
