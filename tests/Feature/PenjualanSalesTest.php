@@ -119,6 +119,68 @@ function validPenjualanSalesPayload(array $context): array
     ];
 }
 
+it('requires both Giro number and clearing date when saving a route sale', function (string $action, string $missing) {
+    $context = penjualanSalesContext();
+    $payload = validPenjualanSalesPayload($context);
+    $this->actingAs($context['user']);
+    if ($action === 'update') {
+        $this->post(route('penjualan_sales.store'), $payload)->assertSessionHasNoErrors();
+        $sale = PenjualanSales::firstOrFail();
+        $payload['kd_nota_p'] = $sale->kd_nota_p;
+    }
+    $stockBefore = $context['line']->fresh()->SISA_QTY;
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Giro')->firstOrFail()->id;
+    $payload['no_giro'] = 'TEST-GIRO-2';
+    $payload['hari_cair_giro'] = '2026-08-15';
+    unset($payload[$missing]);
+    $response = $action === 'update'
+        ? $this->put(route('penjualan_sales.update', $sale), $payload)
+        : $this->post(route('penjualan_sales.store'), $payload);
+    $response->assertSessionHasErrors($missing);
+    expect($context['line']->fresh()->SISA_QTY)->toBe($stockBefore)
+        ->and(PenjualanSales::count())->toBe($action === 'update' ? 1 : 0);
+})->with([['store', 'no_giro'], ['store', 'hari_cair_giro'], ['update', 'no_giro'], ['update', 'hari_cair_giro']]);
+
+it('requires a Kredit period and stores a due date for zero-day route credit', function (string $action, string $case) {
+    $context = penjualanSalesContext();
+    $payload = validPenjualanSalesPayload($context);
+    $this->actingAs($context['user']);
+    if ($action === 'update') {
+        $this->post(route('penjualan_sales.store'), $payload)->assertSessionHasNoErrors();
+        $sale = PenjualanSales::firstOrFail();
+        $payload['kd_nota_p'] = $sale->kd_nota_p;
+    }
+    $stockBefore = $context['line']->fresh()->SISA_QTY;
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id;
+    if ($case === 'zero') $payload['hari_cair_kredit'] = 0;
+    $response = $action === 'update' ? $this->put(route('penjualan_sales.update', $sale), $payload) : $this->post(route('penjualan_sales.store'), $payload);
+    if ($case === 'missing') {
+        $response->assertSessionHasErrors('hari_cair_kredit');
+        expect($context['line']->fresh()->SISA_QTY)->toBe($stockBefore);
+    } else {
+        $response->assertSessionHasNoErrors();
+        expect(PenjualanSales::firstOrFail()->tgl_cairkredit)->not->toBeNull();
+    }
+})->with([['store', 'missing'], ['update', 'missing'], ['store', 'zero'], ['update', 'zero']]);
+
+it('saves a complete route Giro with its number and date', function (string $action) {
+    $context = penjualanSalesContext();
+    $payload = validPenjualanSalesPayload($context);
+    $this->actingAs($context['user']);
+    if ($action === 'update') {
+        $this->post(route('penjualan_sales.store'), $payload)->assertSessionHasNoErrors();
+        $sale = PenjualanSales::firstOrFail();
+        $payload['kd_nota_p'] = $sale->kd_nota_p;
+    }
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Giro')->firstOrFail()->id;
+    $payload['no_giro'] = 'VALID-GIRO-SALES';
+    $payload['hari_cair_giro'] = '2026-08-15';
+    $response = $action === 'update' ? $this->put(route('penjualan_sales.update', $sale), $payload) : $this->post(route('penjualan_sales.store'), $payload);
+    $response->assertSessionHasNoErrors();
+    $hold = \App\Models\GiroHold::firstOrFail();
+    expect($hold->no_giro)->toBe('VALID-GIRO-SALES')->and($hold->clearing_date->toDateString())->toBe('2026-08-15');
+})->with(['store', 'update']);
+
 it('freezes the modal on a new sales nota when the master cost later changes', function () {
     $context = penjualanSalesContext();
     $context['user']->update(['is_admin' => true]);

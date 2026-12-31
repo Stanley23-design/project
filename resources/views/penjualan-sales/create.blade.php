@@ -615,6 +615,8 @@
         const isGiro = name === 'giro';
         noGiroGroup.classList.toggle('d-none', !isGiro);
         noGiroInput.required = isGiro;
+        document.getElementById('giroDaysInput').required = isGiro;
+        document.querySelector('input[name="hari_cair_kredit"]').required = name === 'kredit';
         if (!isGiro) noGiroInput.value = '';
         document.getElementById('creditDaysGroup').classList.toggle('d-none', !name.includes('kredit'));
         document.getElementById('giroDaysGroup').classList.toggle('d-none', !isGiro);

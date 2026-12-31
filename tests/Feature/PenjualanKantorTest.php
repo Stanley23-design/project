@@ -203,6 +203,77 @@ function officeUnitStockContext(): array
     return compact('user', 'outlet', 'mainProduct', 'bonusProduct', 'cash');
 }
 
+it('requires both Giro number and clearing date when saving an office sale', function (string $action, string $missing) {
+    $context = officeUnitStockContext();
+    $payload = ['kd_nota_beli' => 'PKN-GIRO-REQUIRED', 'tanggal_penjualan' => '2026-07-28 10:00:00',
+        'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [['barang_id' => $context['mainProduct']->id, 'nama_barang' => $context['mainProduct']->nama_barang,
+            'qty' => 1, 'jenis' => 'dus', 'harga_jual' => 180]]];
+    $this->actingAs($context['user']);
+    if ($action === 'update') {
+        $this->post(route('penjualan_kantor.store'), $payload)->assertSessionHasNoErrors();
+        $sale = PenjualanKantor::firstOrFail();
+        $payload['kd_nota_beli'] = $sale->kd_nota_beli;
+    }
+    $stockBefore = $context['mainProduct']->fresh()->qtystok;
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Giro')->firstOrFail()->id;
+    $payload['no_giro'] = 'TEST-GIRO-1';
+    $payload['hari_cair_giro'] = '2026-08-15';
+    unset($payload[$missing]);
+    $response = $action === 'update'
+        ? $this->put(route('penjualan_kantor.update', $sale), $payload)
+        : $this->post(route('penjualan_kantor.store'), $payload);
+    $response->assertSessionHasErrors($missing);
+    expect($context['mainProduct']->fresh()->qtystok)->toBe($stockBefore)
+        ->and(PenjualanKantor::count())->toBe($action === 'update' ? 1 : 0);
+})->with([['store', 'no_giro'], ['store', 'hari_cair_giro'], ['update', 'no_giro'], ['update', 'hari_cair_giro']]);
+
+it('requires a Kredit period and stores a due date for zero-day office credit', function (string $action, string $case) {
+    $context = officeUnitStockContext();
+    $payload = ['kd_nota_beli' => 'PKN-CREDIT-REQUIRED', 'tanggal_penjualan' => '2026-07-28 10:00:00',
+        'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [['barang_id' => $context['mainProduct']->id, 'nama_barang' => $context['mainProduct']->nama_barang,
+            'qty' => 1, 'jenis' => 'dus', 'harga_jual' => 180]]];
+    $this->actingAs($context['user']);
+    if ($action === 'update') {
+        $this->post(route('penjualan_kantor.store'), $payload)->assertSessionHasNoErrors();
+        $sale = PenjualanKantor::firstOrFail();
+        $payload['kd_nota_beli'] = $sale->kd_nota_beli;
+    }
+    $stockBefore = $context['mainProduct']->fresh()->qtystok;
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id;
+    if ($case === 'zero') $payload['hari_cair_kredit'] = 0;
+    $response = $action === 'update' ? $this->put(route('penjualan_kantor.update', $sale), $payload) : $this->post(route('penjualan_kantor.store'), $payload);
+    if ($case === 'missing') {
+        $response->assertSessionHasErrors('hari_cair_kredit');
+        expect($context['mainProduct']->fresh()->qtystok)->toBe($stockBefore);
+    } else {
+        $response->assertSessionHasNoErrors();
+        expect(TblPenjualankantor::firstOrFail()->tgl_cairkredit)->not->toBeNull();
+    }
+})->with([['store', 'missing'], ['update', 'missing'], ['store', 'zero'], ['update', 'zero']]);
+
+it('saves a complete office Giro with its number and date', function (string $action) {
+    $context = officeUnitStockContext();
+    $payload = ['kd_nota_beli' => 'PKN-GIRO-VALID', 'tanggal_penjualan' => '2026-07-28 10:00:00',
+        'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $context['cash']->id,
+        'items' => [['barang_id' => $context['mainProduct']->id, 'nama_barang' => $context['mainProduct']->nama_barang,
+            'qty' => 1, 'jenis' => 'dus', 'harga_jual' => 180]]];
+    $this->actingAs($context['user']);
+    if ($action === 'update') {
+        $this->post(route('penjualan_kantor.store'), $payload)->assertSessionHasNoErrors();
+        $sale = PenjualanKantor::firstOrFail();
+        $payload['kd_nota_beli'] = $sale->kd_nota_beli;
+    }
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Giro')->firstOrFail()->id;
+    $payload['no_giro'] = 'VALID-GIRO-KANTOR';
+    $payload['hari_cair_giro'] = '2026-08-15';
+    $response = $action === 'update' ? $this->put(route('penjualan_kantor.update', $sale), $payload) : $this->post(route('penjualan_kantor.store'), $payload);
+    $response->assertSessionHasNoErrors();
+    $hold = \App\Models\GiroHold::firstOrFail();
+    expect($hold->no_giro)->toBe('VALID-GIRO-KANTOR')->and($hold->clearing_date->toDateString())->toBe('2026-08-15');
+})->with(['store', 'update']);
+
 it('renders unit selling prices for office-sale auto fill', function () {
     $context = officeUnitStockContext();
 

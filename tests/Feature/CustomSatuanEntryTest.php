@@ -186,6 +186,31 @@ it('saves custom unit names as independent item and bonus snapshots', function (
         ->and($ledger->bonus[0]['nama_satuan'])->toBe('Karung');
 })->with(['purchase', 'office']);
 
+it('uses a step-created unit in purchases, sales and saved modal snapshots', function () {
+    $f = customDispatchFixture();
+    $this->actingAs($f['user'])->post('/satuan/store', ['custom_units' => 1, 'conversion_mode' => 'step',
+        'dus' => 1, 'nama_dus' => 'Dus', 'pack' => 2, 'nama_pack' => 'Renceng', 'pcs' => 10, 'nama_pcs' => 'Pcs'])->assertSessionHasNoErrors();
+    $unit = Satuan::where('nama_pack', 'Renceng')->firstOrFail();
+    $f['product']->update(['id_satuan' => $unit->id, 'qtystok' => 1, 'stok_sub' => 0, 'stok_super_sub' => 4,
+        'harga_modal' => 10000, 'harga_jual_dus' => 14000, 'harga_jual_pcs' => 700]);
+    $purchase = customPurchaseOfficePayload($f, 'purchase');
+    $purchase['items'][0]['jenis'] = 'pcs';
+    $purchase['items'][0]['harga_beli'] = 500;
+    $this->post('/pembelian-barang/store', $purchase)->assertSessionHasNoErrors();
+    expect($f['product']->fresh()->stok_super_sub)->toBe(5)->and($f['product']->fresh()->harga_modal)->toBe(10000);
+    $office = customPurchaseOfficePayload($f, 'office');
+    $office['items'][0]['jenis'] = 'pcs';
+    $office['items'][0]['harga_jual'] = 700;
+    $this->post('/penjualan-kantor/store', $office)->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    expect($f['product']->fresh()->stok_super_sub)->toBe(4)
+        ->and($sale->items[0]['harga_modal_snapshot'])->toBe(10000)
+        ->and($sale->items[0]['modal_unit_factor_snapshot'])->toBe(20);
+    $f['product']->update(['harga_modal' => 20000]);
+    $products = Barang::with('satuan')->whereKey($f['product']->id)->get()->keyBy('id');
+    expect(app(\App\ProfitReportService::class)->partialOffice($sale->fresh(), $products)['modal_barang'])->toBe(500);
+});
+
 it('converts a complete custom two-unit purchase without changing selling prices', function () {
     $f = customDispatchFixture();
     $f['product']->update(['stok_super_sub' => 0]);

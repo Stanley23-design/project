@@ -11,6 +11,75 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+it('requires the selected payment details when saving a purchase', function (string $action, string $payment, string $missing) {
+    $user = User::factory()->create();
+    $satuan = Satuan::create(['dus' => 1, 'pack' => 6, 'pcs' => 12]);
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Validasi', 'no_telp' => '08123456789']);
+    $barang = Barang::create(['nama_barang' => 'Barang Validasi', 'id_satuan' => $satuan->id, 'qtystok' => 10, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 100, 'grand_total' => 1000]);
+    $payload = ['kd_nota_p' => 'PB-PMD/0726-0096', 'distributor_id' => $supplier->id,
+        'jenis_pembayaran_id' => JenisPembayaran::where('nama_jenis', 'Cash')->firstOrFail()->id,
+        'items' => [['barang_id' => $barang->id, 'nama_barang' => $barang->nama_barang, 'qty' => 1, 'jenis' => 'dus', 'harga_beli' => 100]]];
+    $this->actingAs($user);
+    if ($action === 'update') {
+        $this->post(route('pembelian_barang.store'), $payload)->assertSessionHasNoErrors();
+        $purchase = PembelianBarang::firstOrFail();
+        $payload['kd_nota_p'] = $purchase->kd_nota_p;
+    }
+    $stockBefore = $barang->fresh()->qtystok;
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', $payment)->firstOrFail()->id;
+    $payload += ['no_giro' => 'TEST-GIRO-PB', 'hari_cair_giro' => '2026-08-15', 'hari_cair_kredit' => 7];
+    unset($payload[$missing]);
+    $response = $action === 'update' ? $this->put(route('pembelian_barang.update', $purchase), $payload) : $this->post(route('pembelian_barang.store'), $payload);
+    $response->assertSessionHasErrors($missing);
+    expect($barang->fresh()->qtystok)->toBe($stockBefore)->and(PembelianBarang::count())->toBe($action === 'update' ? 1 : 0);
+})->with([['store', 'Giro', 'no_giro'], ['store', 'Giro', 'hari_cair_giro'], ['update', 'Giro', 'no_giro'], ['update', 'Giro', 'hari_cair_giro'], ['store', 'Kredit', 'hari_cair_kredit'], ['update', 'Kredit', 'hari_cair_kredit']]);
+
+it('stores a due date for zero-day purchase credit', function (string $action) {
+    $user = User::factory()->create();
+    $satuan = Satuan::create(['dus' => 1, 'pack' => 6, 'pcs' => 12]);
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Kredit Nol', 'no_telp' => '08123456789']);
+    $barang = Barang::create(['nama_barang' => 'Barang Kredit Nol', 'id_satuan' => $satuan->id, 'qtystok' => 10, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 100, 'grand_total' => 1000]);
+    $payload = ['kd_nota_p' => 'PB-PMD/0726-0096', 'distributor_id' => $supplier->id,
+        'jenis_pembayaran_id' => JenisPembayaran::where('nama_jenis', 'Cash')->firstOrFail()->id,
+        'items' => [['barang_id' => $barang->id, 'nama_barang' => $barang->nama_barang, 'qty' => 1, 'jenis' => 'dus', 'harga_beli' => 100]]];
+    $this->actingAs($user);
+    if ($action === 'update') {
+        $this->post(route('pembelian_barang.store'), $payload)->assertSessionHasNoErrors();
+        $purchase = PembelianBarang::firstOrFail();
+        $payload['kd_nota_p'] = $purchase->kd_nota_p;
+    }
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id;
+    $payload['hari_cair_kredit'] = 0;
+    $response = $action === 'update' ? $this->put(route('pembelian_barang.update', $purchase), $payload) : $this->post(route('pembelian_barang.store'), $payload);
+    $response->assertSessionHasNoErrors();
+    expect(TblBelibarang::firstOrFail()->tgl_cairkredit)->not->toBeNull();
+})->with(['store', 'update']);
+
+it('saves a complete purchase Giro with its number and date', function (string $action) {
+    $user = User::factory()->create();
+    $satuan = Satuan::create(['dus' => 1, 'pack' => 6, 'pcs' => 12]);
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Giro Valid', 'no_telp' => '08123456789']);
+    $barang = Barang::create(['nama_barang' => 'Barang Giro Valid', 'id_satuan' => $satuan->id, 'qtystok' => 10, 'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 100, 'grand_total' => 1000]);
+    $payload = ['kd_nota_p' => 'PB-PMD/0726-0095', 'distributor_id' => $supplier->id,
+        'jenis_pembayaran_id' => JenisPembayaran::where('nama_jenis', 'Cash')->firstOrFail()->id,
+        'items' => [['barang_id' => $barang->id, 'nama_barang' => $barang->nama_barang, 'qty' => 1, 'jenis' => 'dus', 'harga_beli' => 100]]];
+    $this->actingAs($user);
+    if ($action === 'update') {
+        $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id;
+        $payload['hari_cair_kredit'] = 7;
+        $this->post(route('pembelian_barang.store'), $payload)->assertSessionHasNoErrors();
+        $purchase = PembelianBarang::firstOrFail();
+        $payload['kd_nota_p'] = $purchase->kd_nota_p;
+    }
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Giro')->firstOrFail()->id;
+    $payload['no_giro'] = 'VALID-GIRO-PEMBELIAN';
+    $payload['hari_cair_giro'] = '2026-08-15';
+    $response = $action === 'update' ? $this->put(route('pembelian_barang.update', $purchase), $payload) : $this->post(route('pembelian_barang.store'), $payload);
+    $response->assertSessionHasNoErrors();
+    $hold = \App\Models\GiroHold::firstOrFail();
+    expect($hold->no_giro)->toBe('VALID-GIRO-PEMBELIAN')->and($hold->clearing_date->toDateString())->toBe('2026-08-15');
+})->with(['store', 'update']);
+
 it('prints purchase unit discounts in the compact invoice without changing stock', function () {
     $user = User::factory()->create();
     $satuan = Satuan::create(['dus' => 1, 'pack' => 6, 'pcs' => 12]);

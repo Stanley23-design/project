@@ -111,6 +111,7 @@ it('renders Details actions in the barang keluar, kelebihan, and retur recaps', 
     ]]));
     $returRecord->setRelation('outlet', (object) ['nama_outlet' => 'Test Outlet']);
     $returRecord->setRelation('barangKeluar', null);
+    $returRecord->setRelation('processes', collect());
 
     $barangKeluarHtml = view('tbl-barangkeluar.rekap', [
         'barangKeluar' => new \Illuminate\Pagination\LengthAwarePaginator([$barangKeluarRecord], 1, 10),

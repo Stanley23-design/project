@@ -93,7 +93,9 @@ class CustomSatuanController extends Controller
         if (!$custom) {
             return $request->validate($rules);
         }
-        $rules += ['nama_dus' => 'required|string|max:50', 'nama_pack' => 'nullable|string|max:50', 'nama_pcs' => 'nullable|string|max:50'];
+        $rules += ['nama_dus' => 'required|string|max:50', 'nama_pack' => 'nullable|string|max:50', 'nama_pcs' => 'nullable|string|max:50', 'conversion_mode' => 'nullable|in:step,absolute'];
+        $rules['pack'] = 'nullable|integer|min:1|max:4294967295';
+        $rules['pcs'] = 'nullable|integer|min:1|max:4294967295';
         $validator = Validator::make($request->all(), $rules);
         $validator->after(function ($validator) use ($request, $existing) {
             $legacyBaseUnchanged = $existing && !$existing->custom_units && $existing->dus !== null
@@ -120,12 +122,20 @@ class CustomSatuanController extends Controller
             }
             $pack = (int) $request->input('pack');
             $pcs = (int) $request->input('pcs');
+            $step = $request->input('conversion_mode') === 'step';
+            if ($step && $pack > 0 && $pcs > 0 && $pack > intdiv(4294967295, $pcs)) {
+                $validator->errors()->add('pcs', 'Jumlah satuan terkecil per satuan terbesar terlalu besar.');
+            }
             $oldPairUnchanged = $existing && $pack === (int) $existing->pack && $pcs === (int) $existing->pcs;
-            if ($pack > 0 && $pcs > 0 && $pcs % $pack !== 0 && !$oldPairUnchanged) {
+            if (!$step && $pack > 0 && $pcs > 0 && $pcs % $pack !== 0 && !$oldPairUnchanged) {
                 $validator->errors()->add('pcs', 'Jumlah satuan terkecil harus habis dibagi satuan tengah.');
             }
         });
         $validated = $validator->validate();
+        if (($validated['conversion_mode'] ?? null) === 'step' && !empty($validated['pack']) && !empty($validated['pcs'])) {
+            $validated['pcs'] = (int) $validated['pack'] * (int) $validated['pcs'];
+        }
+        unset($validated['conversion_mode']);
         foreach (['dus', 'pack', 'pcs'] as $key) {
             $validated['nama_'.$key] = trim((string) ($validated['nama_'.$key] ?? '')) ?: null;
         }

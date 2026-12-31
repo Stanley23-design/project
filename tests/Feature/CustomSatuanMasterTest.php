@@ -43,6 +43,55 @@ it('allows custom unit names with unused levels left empty', function () {
     $this->assertDatabaseHas('satuans', ['nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'nama_pcs' => null]);
 });
 
+it('accepts step-by-step custom units while keeping cumulative stock and modal factors', function (int $middle, int $perMiddle, int $perLargest) {
+    $user = User::factory()->create(['is_admin' => true]);
+    $this->actingAs($user)->post('/satuan/store', [
+        'custom_units' => 1, 'conversion_mode' => 'step', 'dus' => 1, 'nama_dus' => 'Dus',
+        'pack' => $middle, 'nama_pack' => 'Renceng', 'pcs' => $perMiddle, 'nama_pcs' => 'Pcs',
+    ])->assertSessionHasNoErrors();
+    $unit = Satuan::firstOrFail();
+    expect((int) $unit->pack)->toBe($middle)->and((int) $unit->pcs)->toBe($perLargest);
+    $product = new Barang(['nama_barang' => 'Step test', 'qtystok' => 0, 'stok_sub' => 0, 'stok_super_sub' => $perLargest, 'harga_modal' => 10000]);
+    $product->setRelation('satuan', $unit);
+    expect($product->modalTotalForUnit('pcs', 1))->toBe((int) round(10000 / $perLargest));
+    $product->normalizeStockToDus();
+    expect($product->qtystok)->toBe(1)->and($product->stok_super_sub)->toBe(0);
+})->with([[2, 10, 20], [3, 10, 30]]);
+
+it('edits a used step unit without changing conversion, stock, or prices', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 1, 'pack' => 2, 'pcs' => 20, 'custom_units' => true, 'nama_dus' => 'Dus', 'nama_pack' => 'Renceng', 'nama_pcs' => 'Pcs']);
+    $product = Barang::create(['nama_barang' => 'Step existing', 'id_satuan' => $unit->id, 'qtystok' => 2, 'stok_sub' => 1, 'stok_super_sub' => 4, 'harga_modal' => 10000, 'harga_jual_dus' => 12000, 'grand_total' => 20000]);
+    $before = $product->fresh()->only(['qtystok', 'stok_sub', 'stok_super_sub', 'harga_modal', 'harga_jual_dus', 'grand_total']);
+    $this->actingAs($user)->get('/satuan')->assertOk()->assertSee('value="10"', false);
+    $this->put('/satuan/'.$unit->id, ['custom_units' => 1, 'conversion_mode' => 'step', 'dus' => 1, 'nama_dus' => 'Dus', 'pack' => 2, 'nama_pack' => 'Renceng', 'pcs' => 10, 'nama_pcs' => 'Pcs'])->assertSessionHasNoErrors();
+    expect((int) $unit->fresh()->pcs)->toBe(20)->and($product->fresh()->only(array_keys($before)))->toBe($before);
+    $this->from('/satuan')->put('/satuan/'.$unit->id, ['custom_units' => 1, 'conversion_mode' => 'step', 'dus' => 1, 'nama_dus' => 'Dus', 'pack' => 2, 'nama_pack' => 'Renceng', 'pcs' => 11, 'nama_pcs' => 'Pcs'])->assertSessionHasErrors('pcs');
+    expect((int) $unit->fresh()->pcs)->toBe(20)->and($product->fresh()->only(array_keys($before)))->toBe($before);
+});
+
+it('preserves nondivisible legacy conversions on edits without guessing a step value', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $unit = Satuan::create(['dus' => 1, 'pack' => 3, 'pcs' => 10, 'custom_units' => true, 'nama_dus' => 'Dus', 'nama_pack' => 'Renceng', 'nama_pcs' => 'Pcs']);
+    $this->actingAs($user)->get('/satuan')->assertOk()->assertSee('value="absolute"', false)->assertSee('value="10"', false);
+    $this->put('/satuan/'.$unit->id, ['custom_units' => 1, 'conversion_mode' => 'absolute', 'dus' => 1, 'nama_dus' => 'Karton', 'pack' => 3, 'nama_pack' => 'Renceng', 'pcs' => 10, 'nama_pcs' => 'Pcs'])->assertSessionHasNoErrors();
+    expect((int) $unit->fresh()->pack)->toBe(3)->and((int) $unit->fresh()->pcs)->toBe(10);
+});
+
+it('rejects step conversions exceeding the stored quantity range', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $this->actingAs($user)->from('/satuan')->post('/satuan/store', ['custom_units' => 1, 'conversion_mode' => 'step', 'dus' => 1, 'nama_dus' => 'Dus', 'pack' => 100000, 'nama_pack' => 'Renceng', 'pcs' => 100000, 'nama_pcs' => 'Pcs'])->assertSessionHasErrors('pcs');
+    $this->assertDatabaseCount('satuans', 0);
+});
+
+it('treats the smallest unit as per largest when the middle unit is unused', function () {
+    $user = User::factory()->create(['is_admin' => true]);
+    $this->actingAs($user)->post('/satuan/store', ['custom_units' => 1, 'conversion_mode' => 'step',
+        'dus' => 1, 'nama_dus' => 'Karung', 'pack' => null, 'nama_pack' => null, 'pcs' => 10, 'nama_pcs' => 'Ikat'])->assertSessionHasNoErrors();
+    $unit = Satuan::firstOrFail();
+    expect($unit->pack)->toBeNull()->and((int) $unit->pcs)->toBe(10);
+});
+
 it('preserves all three legacy unit options even when an old conversion is empty', function () {
     $unit = Satuan::create(['dus' => 1, 'pack' => 10, 'pcs' => null]);
     expect(array_keys($unit->unitOptions()))->toBe(['dus', 'pack', 'pcs'])

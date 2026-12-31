@@ -218,6 +218,51 @@ it('applies a warehouse distributor return to the matching supplier payable with
         ->and((int) $context['barang']->fresh()->qtystok)->toBe(4);
 });
 
+it('shows and filters customer and distributor potong nota statuses independently in the return recap', function () {
+    $context = returBarangOfficeContext();
+    $this->actingAs($context['user'])->post(route('retur_barang.store'), officeReturnPayload($context))->assertSessionHasNoErrors();
+    $retur = ReturBarang::firstOrFail();
+    $stock = ReturStock::firstOrFail();
+    $supplier = Distributor::create(['nama_distributor' => 'Status Supplier', 'no_telp' => '081234']);
+    foreach ([1000, 2000] as $price) {
+        $this->post(route('retur_barang.distributor.store'), [
+            'distributor_id' => $supplier->id, 'tanggal_proses' => '2026-07-21 12:00:00',
+            'items' => [['retur_stock_id' => $stock->id, 'qty' => 1, 'harga_satuan' => $price]],
+        ])->assertSessionHasNoErrors();
+    }
+    $processes = ReturBarangProcess::orderBy('id')->get();
+    $processes[0]->update(['metode_finansial' => 'potong_nota_supplier']);
+    $this->get(route('retur_barang.index'))->assertOk()->assertSee('Status Potong Nota')
+        ->assertSee('Belum')->assertSee('Selesai')
+        ->assertSee('<div>Belum</div>', false)->assertSee('<div>Selesai</div>', false)
+        ->assertDontSee('<small>Piutang</small>', false)
+        ->assertDontSee($processes[0]->kode_proses)->assertDontSee($processes[1]->kode_proses);
+    foreach (['belum', 'selesai'] as $status) {
+        $this->get(route('retur_barang.index', ['potong_status' => $status]))->assertOk()
+            ->assertViewHas('records', fn ($records) => $records->pluck('id')->contains($retur->id));
+    }
+    $this->get(route('retur_barang.index', ['potong_status' => 'sebagian']))->assertOk()
+        ->assertViewHas('records', fn ($records) => !$records->pluck('id')->contains($retur->id));
+    $processes[1]->update(['metode_finansial' => 'potong_nota_supplier_sebagian']);
+    $this->get(route('retur_barang.index', ['potong_status' => 'sebagian']))->assertOk()->assertSee('Sebagian')
+        ->assertViewHas('records', fn ($records) => $records->pluck('id')->contains($retur->id));
+});
+
+it('does not guess a financial status for legacy or unprocessed warehouse returns', function () {
+    $context = returBarangOfficeContext();
+    $this->actingAs($context['user'])->post(route('barang.send_to_retur_stock'), [
+        'barang_id' => $context['barang']->id, 'qty' => 1, 'jenis' => 'dus', 'tanggal_retur' => '2026-07-21 10:00:00',
+    ])->assertSessionHasNoErrors();
+    $retur = ReturBarang::firstOrFail();
+    $this->get(route('retur_barang.index'))->assertOk()->assertSee('Tidak berlaku');
+    $retur->update(['source_type' => 'penjualan_sales', 'status_finansial' => 'unreviewed']);
+    $this->get(route('retur_barang.index'))->assertOk()->assertSee('Perlu diperiksa');
+    foreach (['belum', 'sebagian', 'selesai'] as $status) {
+        $this->get(route('retur_barang.index', ['potong_status' => $status]))->assertOk()
+            ->assertViewHas('records', fn ($records) => !$records->pluck('id')->contains($retur->id));
+    }
+});
+
 it('rejects unavailable units when transferring warehouse stock to returns', function () {
     config()->set('features.custom_units', true);
     $context = returBarangOfficeContext();

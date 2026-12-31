@@ -124,6 +124,11 @@ class PenjualanKantorController extends Controller
         unset($validated['kode_nota_manual']);
 
         $paymentName = JenisPembayaran::findOrFail($validated['jenis_pembayaran_id'])->nama_jenis;
+        if (app(FinancialBalanceService::class)->isGiroPaymentName($paymentName)) {
+            $request->validate(['hari_cair_giro' => 'required|date_format:Y-m-d', 'no_giro' => 'required|string|max:100']);
+        } elseif (app(FinancialBalanceService::class)->isCreditPaymentName($paymentName)) {
+            $request->validate(['hari_cair_kredit' => 'required|integer|min:0']);
+        }
         $validated['no_giro'] = app(FinancialBalanceService::class)
             ->validatedGiroNumber($paymentName, $validated['no_giro'] ?? null);
 
@@ -257,7 +262,7 @@ class PenjualanKantorController extends Controller
                 'bonus' => $bonus,
             ];
 
-            if ($jenisNama === 'kredit' && !empty($validated['hari_cair_kredit'])) {
+            if ($jenisNama === 'kredit' && isset($validated['hari_cair_kredit'])) {
                 $dataPenjualan['tgl_cairkredit'] = now()->addDays((int) $validated['hari_cair_kredit'])->format('Y-m-d');
             }
             if ($jenisNama === 'giro' && isset($validated['hari_cair_giro'])) {
@@ -503,6 +508,11 @@ class PenjualanKantorController extends Controller
         ]);
 
         $paymentName = JenisPembayaran::findOrFail($validated['jenis_pembayaran_id'])->nama_jenis;
+        if (app(FinancialBalanceService::class)->isGiroPaymentName($paymentName)) {
+            $request->validate(['hari_cair_giro' => 'required|date_format:Y-m-d', 'no_giro' => 'required|string|max:100']);
+        } elseif (app(FinancialBalanceService::class)->isCreditPaymentName($paymentName)) {
+            $request->validate(['hari_cair_kredit' => 'required|integer|min:0']);
+        }
         $validated['no_giro'] = app(FinancialBalanceService::class)
             ->validatedGiroNumber($paymentName, $validated['no_giro'] ?? null);
 

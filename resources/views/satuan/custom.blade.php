@@ -72,7 +72,14 @@
                                 {{ $satuan->unitOptions()['pack']['label'] ?? '-' }} / {{ $satuan->pack ?? '-' }}
                             </td>
                             <td>
-                                {{ $satuan->unitOptions()['pcs']['label'] ?? '-' }} / {{ $satuan->pcs ?? '-' }}
+                                @php
+                                    $packCount = (int) ($satuan->pack ?? 0);
+                                    $pcsCount = (int) ($satuan->pcs ?? 0);
+                                    $stepCompatible = $packCount > 0 && $pcsCount > 0 && $pcsCount % $packCount === 0;
+                                @endphp
+                                {{ $satuan->unitOptions()['pcs']['label'] ?? '-' }} / {{ $stepCompatible ? intdiv($pcsCount, $packCount) : ($satuan->pcs ?? '-') }}
+                                @if($stepCompatible)<small class="d-block text-muted">per {{ $satuan->unitOptions()['pack']['label'] ?? 'satuan tengah' }} ({{ $pcsCount }} per terbesar)</small>
+                                @elseif($packCount > 0 && $pcsCount > 0)<small class="d-block text-muted">per terbesar (konversi lama)</small>@endif
                             </td>
                             <td>
 
@@ -115,12 +122,19 @@
     </div>
 
     @foreach($satuans as $satuan)
+@php
+    $packCount = (int) ($satuan->pack ?? 0);
+    $pcsCount = (int) ($satuan->pcs ?? 0);
+    $legacyAbsolute = $packCount > 0 && $pcsCount > 0 && $pcsCount % $packCount !== 0;
+    $pcsInput = !$legacyAbsolute && $packCount > 0 && $pcsCount > 0 ? intdiv($pcsCount, $packCount) : $satuan->pcs;
+@endphp
 <div class="modal fade" id="editModal{{ $satuan->id }}" tabindex="-1">
     <div class="modal-dialog">
         <form action="{{ route('satuan.update',$satuan->id) }}" method="POST" class="modal-content">
             @csrf
             @method('PUT')
             <input type="hidden" name="custom_units" value="1">
+            <input type="hidden" name="conversion_mode" value="{{ $legacyAbsolute ? 'absolute' : 'step' }}">
 
             <div class="modal-header bg-warning">
                 <h5 class="modal-title">✏️ Edit Satuan</h5>
@@ -146,8 +160,8 @@
                     <div class="col-md-4">
                         <label class="form-label">Nama Satuan Terkecil</label>
                         <input type="text" name="nama_pcs" value="{{ $satuan->unitOptions()['pcs']['label'] ?? '' }}" class="form-control" maxlength="50">
-                        <label class="form-label mt-2">Qty per Satuan Terbesar</label>
-                        <input type="number" name="pcs" value="{{ $satuan->pcs }}" class="form-control" min="1">
+                        <label class="form-label mt-2">{{ $legacyAbsolute ? 'Qty per Satuan Terbesar (konversi lama)' : 'Qty per Satuan Tengah (atau Terbesar jika tidak ada Tengah)' }}</label>
+                        <input type="number" name="pcs" value="{{ $pcsInput }}" class="form-control" min="1">
                     </div>
                 </div>
             </div>
@@ -167,6 +181,7 @@
         <form action="{{ route('satuan.store') }}" method="POST" class="modal-content">
             @csrf
             <input type="hidden" name="custom_units" value="1">
+            <input type="hidden" name="conversion_mode" value="step">
 
             <div class="modal-header bg-primary text-white">
                 <h5 class="modal-title">➕ Tambah Satuan</h5>
@@ -192,7 +207,7 @@
                     <div class="col-md-4">
                         <label class="form-label">Nama Satuan Terkecil</label>
                         <input type="text" name="nama_pcs" class="form-control" maxlength="50">
-                        <label class="form-label mt-2">Qty per Satuan Terbesar</label>
+                        <label class="form-label mt-2">Qty per Satuan Tengah (atau Terbesar jika tidak ada Tengah)</label>
                         <input type="number" name="pcs" class="form-control" min="1">
                     </div>
                 </div>

@@ -20,7 +20,7 @@ it('wires a dedicated Retur Barang detail print view', function () {
         ->and($detail)
         ->toContain("route('retur_barang.print_single', \$returBarang)")
         ->and($recap)
-        ->not->toContain('Potong Nota')
+        ->toContain('Status Potong Nota')
         ->not->toContain('nilai_potong_nota')
         ->and($print)
         ->toContain('Nota Retur Barang')

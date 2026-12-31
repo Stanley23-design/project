@@ -63,12 +63,15 @@ class ReturBarangController extends Controller
             'search' => 'nullable|string|max:100',
             'source_type' => 'nullable|in:kantor,sales,distributor,main_stock',
             'status' => 'nullable|in:received,partial,completed',
+            'potong_status' => 'nullable|in:belum,sebagian,selesai',
             'from_date' => 'nullable|date',
             'to_date' => 'nullable|date|after_or_equal:from_date',
             'per_page' => 'nullable|integer|in:5,10,25,50',
         ]);
 
-        $query = ReturBarang::with(['outlet', 'items.stock', 'barangKeluar', 'penjualanSales.barangKeluar'])
+        $query = ReturBarang::with(['outlet', 'items.stock', 'barangKeluar', 'penjualanSales.barangKeluar',
+            'processes' => fn ($process) => $process->where('process_type', ReturBarangProcess::TYPE_DISTRIBUTOR)->select('id', 'retur_barang_id', 'kode_proses', 'metode_finansial'),
+        ])
             ->when($filters['search'] ?? null, function ($query, $search) {
                 $query->where(function ($nested) use ($search) {
                     $nested->where('kode_retur', 'like', "%{$search}%")
@@ -88,6 +91,14 @@ class ReturBarangController extends Controller
                 }
             })
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when($filters['potong_status'] ?? null, function ($query, $status) {
+                $customerStatus = ['belum' => 'menunggu_potong_nota', 'sebagian' => 'sebagian', 'selesai' => 'selesai'][$status];
+                $supplierStatus = ['belum' => 'menunggu_potong_nota_supplier', 'sebagian' => 'potong_nota_supplier_sebagian', 'selesai' => 'potong_nota_supplier'][$status];
+                $query->where(function ($nested) use ($customerStatus, $supplierStatus) {
+                    $nested->where(fn ($customer) => $customer->whereIn('source_type', ['kantor', 'sales', 'penjualan_kantor', 'penjualan_sales', 'barang_keluar'])->where('status_finansial', $customerStatus))
+                        ->orWhereHas('processes', fn ($process) => $process->where('process_type', ReturBarangProcess::TYPE_DISTRIBUTOR)->where('metode_finansial', $supplierStatus));
+                });
+            })
             ->when($filters['from_date'] ?? null, fn ($query, $date) => \App\Queries\ReportDateRange::apply($query, 'tanggal_retur', $date, null))
             ->when($filters['to_date'] ?? null, fn ($query, $date) => \App\Queries\ReportDateRange::apply($query, 'tanggal_retur', null, $date));
 

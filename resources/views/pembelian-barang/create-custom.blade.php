@@ -732,6 +732,8 @@
         hariCairGiroGroup.style.display = isGiro ? '' : 'none';
         noGiroGroup.style.display = isGiro ? '' : 'none';
         noGiroInput.required = isGiro;
+        hariCairGiro.required = isGiro;
+        hariCairKredit.required = isCredit;
         if (!isGiro) noGiroInput.value = '';
         tglCairGiroGroup.style.display = isGiro ? '' : 'none';
         if (isCredit) tglCairKredit.value = localDateAfter(hariCairKredit.value);

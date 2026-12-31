@@ -99,6 +99,11 @@ class PembelianBarangController extends Controller
         unset($validated['kode_nota_manual']);
 
         $paymentName = JenisPembayaran::findOrFail($validated['jenis_pembayaran_id'])->nama_jenis;
+        if (app(FinancialBalanceService::class)->isGiroPaymentName($paymentName)) {
+            $request->validate(['hari_cair_giro' => 'required|date_format:Y-m-d', 'no_giro' => 'required|string|max:100']);
+        } elseif (app(FinancialBalanceService::class)->isCreditPaymentName($paymentName)) {
+            $request->validate(['hari_cair_kredit' => 'required|integer|min:0']);
+        }
         $validated['no_giro'] = app(FinancialBalanceService::class)
             ->validatedGiroNumber($paymentName, $validated['no_giro'] ?? null);
 
@@ -281,7 +286,7 @@ class PembelianBarangController extends Controller
                 'bonus' => $preparedBonus,
             ];
 
-            if ($jenisNama === 'kredit' && !empty($validated['hari_cair_kredit'])) {
+            if ($jenisNama === 'kredit' && isset($validated['hari_cair_kredit'])) {
                 $dataBelibarang['tgl_cairkredit'] = now()->addDays((int) $validated['hari_cair_kredit']);
             }
 
@@ -530,6 +535,11 @@ class PembelianBarangController extends Controller
         ]);
 
         $paymentName = JenisPembayaran::findOrFail($validated['jenis_pembayaran_id'])->nama_jenis;
+        if (app(FinancialBalanceService::class)->isGiroPaymentName($paymentName)) {
+            $request->validate(['hari_cair_giro' => 'required|date_format:Y-m-d', 'no_giro' => 'required|string|max:100']);
+        } elseif (app(FinancialBalanceService::class)->isCreditPaymentName($paymentName)) {
+            $request->validate(['hari_cair_kredit' => 'required|integer|min:0']);
+        }
         $validated['no_giro'] = app(FinancialBalanceService::class)
             ->validatedGiroNumber($paymentName, $validated['no_giro'] ?? null);
 
@@ -865,7 +875,7 @@ class PembelianBarangController extends Controller
                 'ppn' => $ppn,
                 'nilai_ppn' => $nilaiPpn,
                 'total_bayar' => $grandTotal,
-                'tgl_cairkredit' => $jenisNama === 'kredit' && !empty($validated['hari_cair_kredit'])
+                'tgl_cairkredit' => $jenisNama === 'kredit' && isset($validated['hari_cair_kredit'])
                     ? now()->addDays((int) $validated['hari_cair_kredit'])
                     : null,
                 'tgl_cairgiro' => $jenisNama === 'giro' && isset($validated['hari_cair_giro'])

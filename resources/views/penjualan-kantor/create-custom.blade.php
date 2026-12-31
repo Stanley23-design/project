@@ -914,6 +914,8 @@
             const isGiro = jenisNama === 'giro';
             noGiroGroup.style.display = isGiro ? '' : 'none';
             noGiroInput.required = isGiro;
+            hariCairGiro.required = isGiro;
+            hariCairKredit.required = jenisNama === 'kredit';
             if (!isGiro) noGiroInput.value = '';
 
             if (jenisNama === 'kredit') {

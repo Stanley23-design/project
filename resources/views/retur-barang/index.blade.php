@@ -1,10 +1,15 @@
 <x-app-layout>
 
 @php
-    $statusMap = [
-        \App\Models\ReturBarang::STATUS_RECEIVED => ['Diterima di Retur Stok', 'bg-info'],
-        \App\Models\ReturBarang::STATUS_PARTIAL => ['Diproses Sebagian', 'bg-warning text-dark'],
-        \App\Models\ReturBarang::STATUS_COMPLETED => ['Selesai', 'bg-success'],
+    $customerPotongStatus = [
+        'menunggu_potong_nota' => ['Belum', 'bg-secondary'],
+        'sebagian' => ['Sebagian', 'bg-warning text-dark'],
+        'selesai' => ['Selesai', 'bg-success'],
+    ];
+    $supplierPotongStatus = [
+        'menunggu_potong_nota_supplier' => ['Belum', 'bg-secondary'],
+        'potong_nota_supplier_sebagian' => ['Sebagian', 'bg-warning text-dark'],
+        'potong_nota_supplier' => ['Selesai', 'bg-success'],
     ];
     $sourceMap = [
         \App\Models\ReturBarang::SOURCE_KANTOR => ['Kantor', 'bg-primary'],
@@ -36,7 +41,7 @@
             <form method="GET" action="{{ route('retur_barang.index') }}" class="row g-3 align-items-end rekap-filter">
                 <div class="col-lg-3 col-md-6"><label class="form-label">Cari</label><input type="search" name="search" class="form-control" value="{{ $filters['search'] ?? '' }}" placeholder="Kode retur, proses, penjualan, outlet"></div>
                 <div class="col-lg-2 col-md-6"><label class="form-label">Sumber</label><select name="source_type" class="form-select"><option value="">Semua</option><option value="kantor" @selected(($filters['source_type'] ?? '') === 'kantor')>Penjualan Kantor</option><option value="sales" @selected(($filters['source_type'] ?? '') === 'sales')>Penjualan Sales</option><option value="distributor" @selected(($filters['source_type'] ?? '') === 'distributor')>Distributor</option><option value="main_stock" @selected(($filters['source_type'] ?? '') === 'main_stock')>Stok Utama</option></select></div>
-                <div class="col-lg-2 col-md-6"><label class="form-label">Status Fisik</label><select name="status" class="form-select"><option value="">Semua</option><option value="received" @selected(($filters['status'] ?? '') === 'received')>Di Retur Stok</option><option value="partial" @selected(($filters['status'] ?? '') === 'partial')>Sebagian</option><option value="completed" @selected(($filters['status'] ?? '') === 'completed')>Selesai</option></select></div>
+                <div class="col-lg-2 col-md-6"><label class="form-label">Status Potong Nota</label><select name="potong_status" class="form-select"><option value="">Semua</option><option value="belum" @selected(($filters['potong_status'] ?? '') === 'belum')>Belum</option><option value="sebagian" @selected(($filters['potong_status'] ?? '') === 'sebagian')>Sebagian</option><option value="selesai" @selected(($filters['potong_status'] ?? '') === 'selesai')>Selesai</option></select></div>
                 <div class="col-lg-2 col-md-6"><label class="form-label">Dari</label><input type="date" name="from_date" class="form-control" value="{{ $filters['from_date'] ?? '' }}"></div>
                 <div class="col-lg-2 col-md-6"><label class="form-label">Sampai</label><input type="date" name="to_date" class="form-control" value="{{ $filters['to_date'] ?? '' }}"></div>
                 <div class="col-lg-1 col-md-6"><label class="form-label text-nowrap">Per Halaman</label><select name="per_page" class="form-select">@foreach([5,10,25,50] as $size)<option value="{{ $size }}" @selected((int)($filters['per_page'] ?? 10) === $size)>{{ $size }}</option>@endforeach</select></div>
@@ -48,11 +53,11 @@
     <div class="card shadow border-0">
         <div class="card-body p-0"><div class="table-responsive">
             <table class="table table-hover table-striped align-middle mb-0">
-                <thead class="table-dark"><tr class="text-center"><th>Kode Retur</th><th>Transaksi Asal</th><th>Outlet</th><th>Tanggal</th><th>Barang</th><th>Retur Stok</th><th>Status</th><th>Aksi</th></tr></thead>
+                <thead class="table-dark"><tr class="text-center"><th>Kode Retur</th><th>Transaksi Asal</th><th>Outlet</th><th>Tanggal</th><th>Barang</th><th>Retur Stok</th><th>Status Potong Nota</th><th>Aksi</th></tr></thead>
                 <tbody>
                     @forelse($records as $record)
                         @php
-                            $status = $statusMap[$record->status] ?? [$record->status, 'bg-secondary'];
+                            $isCustomer = in_array($record->source_type, ['kantor', 'sales', 'penjualan_kantor', 'penjualan_sales', 'barang_keluar'], true);
                             $source = $sourceMap[$record->source_type] ?? [$record->source_type, 'bg-secondary'];
                             $remaining = $record->items->sum(fn ($item) => (int) ($item->stock->qty_sisa ?? 0));
                         @endphp
@@ -63,7 +68,19 @@
                             <td>{{ $record->tanggal_retur?->format('d/m/Y H:i') }}</td>
                             <td>{{ $record->items->sum('qty_retur') }} unit<br><small class="text-muted">{{ $record->items->count() }} jenis</small></td>
                             <td class="fw-semibold">{{ $remaining }} unit</td>
-                            <td><span class="badge {{ $status[1] }}">{{ $status[0] }}</span></td>
+                            <td>
+                                @if($isCustomer)
+                                    @php $potong = $customerPotongStatus[$record->status_finansial] ?? ['Perlu diperiksa', 'bg-secondary']; @endphp
+                                    <div>{{ $potong[0] }}</div>
+                                @endif
+                                @foreach($record->processes as $process)
+                                    @php $potong = $supplierPotongStatus[$process->metode_finansial] ?? ['Perlu diperiksa', 'bg-secondary']; @endphp
+                                    <div>{{ $potong[0] }}</div>
+                                @endforeach
+                                @if(!$isCustomer && $record->processes->isEmpty())
+                                    <span class="text-muted">{{ $record->source_type === 'main_stock' ? 'Tidak berlaku' : 'Perlu diperiksa' }}</span>
+                                @endif
+                            </td>
                             <td><a href="{{ route('retur_barang.show', $record) }}" class="btn btn-sm btn-outline-primary">Details</a></td>
                         </tr>
                     @empty
