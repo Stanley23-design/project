@@ -155,6 +155,69 @@ it('rejects a distributor quantity exceeding warehouse return stock without cons
         ->and(ReturBarangProcess::count())->toBe(0);
 });
 
+it('finds warehouse distributor returns in the recap and shows each process item and claim link', function () {
+    $context = returBarangOfficeContext();
+    $this->actingAs($context['user'])->post(route('barang.send_to_retur_stock'), [
+        'barang_id' => $context['barang']->id, 'qty' => 2, 'jenis' => 'dus', 'tanggal_retur' => '2026-07-21 10:00:00',
+    ])->assertSessionHasNoErrors();
+    $retur = ReturBarang::firstOrFail();
+    $stock = ReturStock::firstOrFail();
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Klaim Gudang', 'no_telp' => '081234']);
+    foreach ([1000, 2000] as $price) {
+        $this->post(route('retur_barang.distributor.store'), [
+            'distributor_id' => $supplier->id, 'tanggal_proses' => '2026-07-21 12:00:00',
+            'items' => [['retur_stock_id' => $stock->id, 'qty' => 1, 'harga_satuan' => $price]],
+        ])->assertSessionHasNoErrors();
+    }
+    $processes = ReturBarangProcess::orderBy('id')->get();
+    $this->get(route('retur_barang.index', ['source_type' => 'distributor']))
+        ->assertOk()->assertSee($retur->kode_retur);
+    $this->get(route('retur_barang.index', ['search' => $processes[0]->kode_proses]))
+        ->assertOk()->assertSee($retur->kode_retur);
+    $response = $this->get(route('retur_barang.show', $retur))->assertOk()
+        ->assertSee('Supplier Klaim Gudang')->assertSee('Barang Retur Kantor')
+        ->assertSee('Nilai Klaim Supplier')->assertSee('Menunggu Potong Nota Supplier')
+        ->assertSee('Rp 1.000,-')->assertSee('Rp 2.000,-');
+    foreach ($processes as $process) {
+        $response->assertSee(route('potong_nota.distributor', ['retur_barang_process_id' => $process->id]), false);
+    }
+    expect($stock->fresh()->qty_sisa)->toBe(0)->and((int) $context['barang']->fresh()->qtystok)->toBe(3);
+});
+
+it('applies a warehouse distributor return to the matching supplier payable without changing stock again', function () {
+    $context = returBarangOfficeContext();
+    $this->actingAs($context['user'])->post(route('barang.send_to_retur_stock'), [
+        'barang_id' => $context['barang']->id, 'qty' => 1, 'jenis' => 'dus', 'tanggal_retur' => '2026-07-21 10:00:00',
+    ])->assertSessionHasNoErrors();
+    $stock = ReturStock::firstOrFail();
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Utang Gudang', 'no_telp' => '081234']);
+    $this->post(route('retur_barang.distributor.store'), [
+        'distributor_id' => $supplier->id, 'tanggal_proses' => '2026-07-21 12:00:00',
+        'items' => [['retur_stock_id' => $stock->id, 'qty' => 1, 'harga_satuan' => 50000]],
+    ])->assertSessionHasNoErrors();
+    $process = ReturBarangProcess::firstOrFail();
+    $purchase = TblBelibarang::create([
+        'kd_nota_p' => 'PB-PMD/0726-9902', 'user_id' => $context['user']->id, 'nama_user' => $context['user']->name,
+        'distributor_id' => $supplier->id, 'nama_distributor' => $supplier->nama_distributor,
+        'jenis_pembayaran_id' => JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id,
+        'total_bayar' => 200000, 'sts_lunas' => false, 'sts_batal' => false,
+    ]);
+    app(\App\FinancialBalanceService::class)->syncPurchase($purchase);
+    $balance = FinancialBalance::where('account_type', FinancialBalance::TYPE_PAYABLE)->firstOrFail();
+    $this->get(route('potong_nota.distributor', ['retur_barang_process_id' => $process->id]))
+        ->assertOk()->assertSee('PB-PMD/0726-9902')->assertSee($process->kode_proses);
+    $this->post(route('potong_nota.distributor.store'), [
+        'retur_barang_process_id' => $process->id, 'financial_balance_id' => $balance->id,
+        'tanggal_potong_nota' => '2026-07-21 13:00:00',
+        'items' => [['retur_barang_process_item_id' => $process->items()->firstOrFail()->id, 'qty' => 1]],
+    ])->assertSessionHasNoErrors();
+    expect($balance->fresh()->deduction_amount)->toBe(50000)
+        ->and($balance->fresh()->remaining_amount)->toBe(150000)
+        ->and($process->fresh()->metode_finansial)->toBe('potong_nota_supplier')
+        ->and($stock->fresh()->qty_sisa)->toBe(0)
+        ->and((int) $context['barang']->fresh()->qtystok)->toBe(4);
+});
+
 it('rejects unavailable units when transferring warehouse stock to returns', function () {
     config()->set('features.custom_units', true);
     $context = returBarangOfficeContext();

@@ -23,6 +23,7 @@
     $distributorProcess = $returBarang->processes->firstWhere('process_type', \App\Models\ReturBarangProcess::TYPE_DISTRIBUTOR);
     $isDistributorReturn = $returBarang->source_type === \App\Models\ReturBarang::SOURCE_DISTRIBUTOR;
     $isMainStockTransfer = $returBarang->source_type === \App\Models\ReturBarang::SOURCE_MAIN_STOCK;
+    $isWarehouseDistributor = $isMainStockTransfer && $distributorProcess;
     $sourceLabel = $sourceMap[$returBarang->source_type] ?? $returBarang->source_type;
     $partyLabel = $isDistributorReturn ? 'Distributor / Supplier' : ($isMainStockTransfer ? 'Sumber' : 'Outlet');
     $partyName = $isMainStockTransfer ? 'Stok Utama' : ($returBarang->outlet->nama_outlet ?? ($returBarang->info_source['outlet'] ?? $returBarang->info_source['distributor'] ?? '-'));
@@ -67,11 +68,11 @@
             <div class="card shadow border-0 h-100">
                 <div class="card-header bg-success text-white fw-semibold">Financial Processing</div>
                 <div class="card-body">
-                    <div class="d-flex justify-content-between mb-2"><span>Metode</span><strong>{{ $isDistributorReturn ? 'Potong Nota Distributor' : 'Potong Nota' }}</strong></div>
-                    <div class="d-flex justify-content-between mb-2"><span>Status</span><span class="badge {{ $returBarang->status_finansial === 'selesai' ? 'bg-success' : ($returBarang->status_finansial === 'sebagian' ? 'bg-warning text-dark' : 'bg-secondary') }}">{{ ucwords(str_replace('_', ' ', $returBarang->status_finansial)) }}</span></div>
+                    <div class="d-flex justify-content-between mb-2"><span>Metode</span><strong>{{ ($isDistributorReturn || $isWarehouseDistributor) ? 'Potong Nota Distributor' : 'Potong Nota' }}</strong></div>
+                    <div class="d-flex justify-content-between mb-2"><span>Status</span><span class="badge {{ $returBarang->status_finansial === 'selesai' ? 'bg-success' : ($returBarang->status_finansial === 'sebagian' ? 'bg-warning text-dark' : 'bg-secondary') }}">{{ $isWarehouseDistributor ? 'Lihat tiap proses' : ucwords(str_replace('_', ' ', $returBarang->status_finansial)) }}</span></div>
                     <hr>
-                    <div class="d-flex justify-content-between fs-5 text-primary"><span>{{ $isDistributorReturn ? 'Nilai Klaim Supplier' : 'Pengurang Piutang' }}</span><strong>Rp {{ number_format($isDistributorReturn ? (int) ($distributorProcess?->nilai_transaksi ?? 0) : $returBarang->nilai_potong_nota, 0, ',', '.') }},-</strong></div>
-                    <small class="text-muted d-block mt-3">{{ $isDistributorReturn ? 'Gunakan Potong Nota Distributor untuk mengurangi utang supplier.' : 'Nilai baru berubah setelah retur ini dipilih pada halaman Potong Nota dan diterapkan ke piutang aktif.' }}</small>
+                    <div class="d-flex justify-content-between fs-5 text-primary"><span>{{ ($isDistributorReturn || $isWarehouseDistributor) ? 'Nilai Klaim Supplier' : 'Pengurang Piutang' }}</span><strong>Rp {{ number_format($isWarehouseDistributor ? $returBarang->processes->where('process_type', \App\Models\ReturBarangProcess::TYPE_DISTRIBUTOR)->sum('nilai_transaksi') : ($isDistributorReturn ? (int) ($distributorProcess?->nilai_transaksi ?? 0) : $returBarang->nilai_potong_nota), 0, ',', '.') }},-</strong></div>
+                    <small class="text-muted d-block mt-3">{{ ($isDistributorReturn || $isWarehouseDistributor) ? 'Gunakan Potong Nota Distributor untuk mengurangi utang supplier.' : 'Nilai baru berubah setelah retur ini dipilih pada halaman Potong Nota dan diterapkan ke piutang aktif.' }}</small>
                 </div>
                 <div class="card-footer bg-white print-hidden">
                     @if($isDistributorReturn && $distributorProcess)
@@ -147,10 +148,22 @@
         </div>
         <div class="card-body p-0"><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-dark"><tr class="text-center"><th>Kode Proses</th><th>Tanggal</th><th>Jenis Proses</th><th>Pihak Terkait</th><th>Barang</th><th class="text-end">Nilai Finansial</th><th>Admin</th></tr></thead><tbody>
             @forelse($returBarang->processes as $process)@php $type = $processMap[$process->process_type] ?? [$process->process_type,'bg-secondary']; $resaleRemaining = $process->items->sum(fn ($item) => max(0, (int) $item->qty - (int) $item->qty_terjual - (int) $item->qty_dikembalikan)); @endphp<tr class="text-center"><td class="text-start fw-semibold">{{ $process->kode_proses }}</td><td>{{ $process->tanggal_proses?->format('d/m/Y H:i') }}</td><td><span class="badge {{ $type[1] }}">{{ $type[0] }}</span></td><td>{{ $process->outlet->nama_outlet ?? $process->distributor->nama_distributor ?? '-' }}</td><td>{{ $process->items->sum('qty') }} unit</td><td class="text-end fw-semibold">Rp {{ number_format($process->nilai_transaksi, 0, ',', '.') }},-</td><td>{{ $process->nama_user }}
+                @if($process->process_type === \App\Models\ReturBarangProcess::TYPE_DISTRIBUTOR)
+                    <small class="d-block text-muted mt-1">{{ ucwords(str_replace('_', ' ', $process->metode_finansial ?? '-')) }}</small>
+                    <a class="btn btn-sm btn-outline-danger d-block mt-2 print-hidden" href="{{ route('potong_nota.distributor', ['retur_barang_process_id' => $process->id]) }}">Potong Nota Distributor</a>
+                @endif
                 @if($process->process_type === \App\Models\ReturBarangProcess::TYPE_RESALE && $returBarang->barang_keluar_id && $resaleRemaining > 0 && (int) $returBarang->barangKeluar?->CLOSING === \App\Models\TblBarangkeluar::STATUS_BELUM_CLOSING)
                     <a class="btn btn-sm btn-warning d-block mt-2 print-hidden" href="{{ route('penjualan_sales.create', ['barang_keluar_id' => $returBarang->barang_keluar_id, 'retur_barang_process_id' => $process->id]) }}">Jual ke Penjualan Sales</a>
                 @endif
-            </td></tr>@empty<tr><td colspan="7" class="text-center text-muted py-4">Belum ada Retur Stok yang diproses.</td></tr>@endforelse
+            </td></tr>
+            @if($process->process_type === \App\Models\ReturBarangProcess::TYPE_DISTRIBUTOR)
+                <tr><td colspan="7"><div class="table-responsive"><table class="table table-sm table-bordered mb-0"><thead><tr><th>Nama Barang</th><th>Qty</th><th>Satuan</th><th>Nilai Klaim / Satuan</th><th>Total</th></tr></thead><tbody>
+                    @foreach($process->items as $item)
+                        <tr><td>{{ $item->nama_barang }}</td><td>{{ $item->qty }}</td><td>{{ $item->nama_satuan ?: strtoupper($item->jenis) }}</td><td>Rp {{ number_format($item->harga_satuan, 0, ',', '.') }},-</td><td>Rp {{ number_format($item->total_nilai, 0, ',', '.') }},-</td></tr>
+                    @endforeach
+                </tbody></table></div></td></tr>
+            @endif
+            @empty<tr><td colspan="7" class="text-center text-muted py-4">Belum ada Retur Stok yang diproses.</td></tr>@endforelse
         </tbody></table></div></div>
     </div>
 </div>

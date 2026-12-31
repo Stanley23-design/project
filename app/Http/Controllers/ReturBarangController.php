@@ -75,10 +75,18 @@ class ReturBarangController extends Controller
                         ->orWhereHas('outlet', fn ($outlet) => $outlet->where('nama_outlet', 'like', "%{$search}%"))
                         ->orWhereHas('penjualanKantor', fn ($sale) => $sale->where('kd_nota_beli', 'like', "%{$search}%"))
                         ->orWhereHas('penjualanSales', fn ($sale) => $sale->where('kd_nota_p', 'like', "%{$search}%"))
+                        ->orWhereHas('processes', fn ($process) => $process->where('process_type', ReturBarangProcess::TYPE_DISTRIBUTOR)->where('kode_proses', 'like', "%{$search}%"))
                         ->orWhere('info_source', 'like', "%{$search}%");
                 });
             })
-            ->when($filters['source_type'] ?? null, fn ($query, $type) => $query->where('source_type', $type))
+            ->when($filters['source_type'] ?? null, function ($query, $type) {
+                if ($type === ReturBarang::SOURCE_DISTRIBUTOR) {
+                    $query->where(fn ($nested) => $nested->where('source_type', $type)
+                        ->orWhereHas('processes', fn ($process) => $process->where('process_type', ReturBarangProcess::TYPE_DISTRIBUTOR)));
+                } else {
+                    $query->where('source_type', $type);
+                }
+            })
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->when($filters['from_date'] ?? null, fn ($query, $date) => \App\Queries\ReportDateRange::apply($query, 'tanggal_retur', $date, null))
             ->when($filters['to_date'] ?? null, fn ($query, $date) => \App\Queries\ReportDateRange::apply($query, 'tanggal_retur', null, $date));
