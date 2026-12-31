@@ -211,6 +211,30 @@ it('uses a step-created unit in purchases, sales and saved modal snapshots', fun
     expect(app(\App\ProfitReportService::class)->partialOffice($sale->fresh(), $products)['modal_barang'])->toBe(500);
 });
 
+it('uses the changed unit for a new purchase and office sale and preserves its profit snapshot', function () {
+    $f = customDispatchFixture();
+    $f['product']->update(['stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 10000, 'harga_jual_dus' => 20000]);
+    $new = Satuan::create(['dus' => 1, 'pack' => 4, 'pcs' => 40]);
+    $this->actingAs($f['user'])->put('/barang/'.$f['product']->id, [
+        'id_satuan' => $new->id, 'nama_barang' => $f['product']->nama_barang, 'qtystok' => 5,
+        'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 10000, 'harga_jual_dus' => 20000,
+    ])->assertSessionHasNoErrors();
+    $purchase = customPurchaseOfficePayload($f, 'purchase');
+    $purchase['items'][0]['harga_beli'] = 2500;
+    $this->post('/pembelian-barang/store', $purchase)->assertSessionHasNoErrors();
+    $office = customPurchaseOfficePayload($f, 'office');
+    $office['items'][0]['harga_jual'] = 5000;
+    $this->post('/penjualan-kantor/store', $office)->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    expect($sale->items[0]['modal_unit_factor_snapshot'])->toBe(4)
+        ->and($sale->items[0]['harga_modal_snapshot'])->toBe(10000);
+    $response = $this->get(route('laporan_profit.index', ['source' => 'kantor']))->assertOk();
+    expect($response->viewData('totalProfit'))->toBe(2500);
+    $f['product']->update(['harga_modal' => 20000]);
+    $response = $this->get(route('laporan_profit.index', ['source' => 'kantor']))->assertOk();
+    expect($response->viewData('totalProfit'))->toBe(2500);
+});
+
 it('converts a complete custom two-unit purchase without changing selling prices', function () {
     $f = customDispatchFixture();
     $f['product']->update(['stok_super_sub' => 0]);

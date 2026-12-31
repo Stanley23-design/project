@@ -32,10 +32,16 @@ class PelunasanController extends Controller
     {
         $type = $request->input('jenis');
         abort_unless(in_array($type, [FinancialBalance::TYPE_RECEIVABLE, FinancialBalance::TYPE_PAYABLE], true), 422);
-        abort_unless($request->user()->canAccessPage($type === FinancialBalance::TYPE_RECEIVABLE ? 'pelunasan_piutang' : 'pelunasan_utang'), 403);
+        $giro = $request->query('giro') === '1';
+        abort_if($giro && $type !== FinancialBalance::TYPE_RECEIVABLE, 422);
+        $access = $giro ? 'pelunasan_hold_piutang' : ($type === FinancialBalance::TYPE_RECEIVABLE ? 'pelunasan_piutang' : 'pelunasan_utang');
+        abort_unless($request->user()->canAccessPage($access), 403);
 
         return $type === FinancialBalance::TYPE_RECEIVABLE
-            ? \App\Queries\SelectOptions::respond($request, Outlet::query(), 'nama_outlet', ['id', 'nama_outlet'])
+            ? \App\Queries\SelectOptions::respond($request, Outlet::with('wilayah:id,nama_wilayah'), 'nama_outlet', ['id', 'nama_outlet', 'id_wilayah'], fn ($outlet) => [
+                'id' => (string) $outlet->id,
+                'text' => $outlet->nama_outlet.($outlet->wilayah ? ' ('.$outlet->wilayah->nama_wilayah.')' : ''),
+            ])
             : \App\Queries\SelectOptions::respond($request, Distributor::query(), 'nama_distributor', ['id', 'nama_distributor']);
     }
 
@@ -387,6 +393,7 @@ class PelunasanController extends Controller
             ])],
             'ids' => 'required|array|min:1|max:500',
             'ids.*' => 'required|integer|distinct|exists:financial_balances,id',
+            'wilayah_id' => 'nullable|integer|exists:wilayahs,id',
         ]);
 
         $ids = collect($validated['ids'])->map(fn ($id) => (int) $id)->unique()->values();
@@ -408,6 +415,9 @@ class PelunasanController extends Controller
             'type' => $validated['jenis'],
             'dateFrom' => $records->min('transaction_date'),
             'dateTo' => $records->max('transaction_date'),
+            'selectedWilayah' => $validated['jenis'] === FinancialBalance::TYPE_RECEIVABLE && !empty($validated['wilayah_id'])
+                ? Wilayah::find($validated['wilayah_id'], ['id', 'nama_wilayah'])
+                : null,
         ]);
     }
 
@@ -473,7 +483,7 @@ class PelunasanController extends Controller
             'to_date' => 'nullable|date|after_or_equal:from_date',
             'per_page' => 'nullable|integer|in:5,10,25,50',
         ];
-        if (!$giroOnly) {
+        if (!$giroOnly || $type === FinancialBalance::TYPE_RECEIVABLE) {
             $filterRules['party_id'] = 'nullable|integer|min:1|exists:'.($type === FinancialBalance::TYPE_RECEIVABLE ? 'outlets' : 'distributors').',id';
         }
         if ($type === FinancialBalance::TYPE_RECEIVABLE) {
@@ -528,9 +538,9 @@ class PelunasanController extends Controller
         $wilayahs = $type === FinancialBalance::TYPE_RECEIVABLE
             ? Wilayah::orderBy('nama_wilayah')->get()
             : collect();
-        $selectedParty = !$giroOnly && !empty($filters['party_id'])
+        $selectedParty = !empty($filters['party_id'])
             ? ($type === FinancialBalance::TYPE_RECEIVABLE
-                ? Outlet::find($filters['party_id'], ['id', 'nama_outlet'])
+                ? Outlet::with('wilayah:id,nama_wilayah')->find($filters['party_id'], ['id', 'nama_outlet', 'id_wilayah'])
                 : Distributor::find($filters['party_id'], ['id', 'nama_distributor']))
             : null;
 

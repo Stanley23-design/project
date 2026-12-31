@@ -391,7 +391,20 @@ it('adds multiple manually selected piutang notes from other wilayahs without du
     $response->assertSee('id="toggle-manual-nota"', false)
         ->assertSee('name="manual_nota[]"', false)
         ->assertSee('+ Tambah Nota')
-        ->assertSee('name="wilayah_ids[]"', false);
+        ->assertSee('name="wilayah_ids[]"', false)
+        ->assertSee('name="wilayah_id" value="'.$wilayahA->id.'"', false);
+
+    $this->get(route('pelunasan.print', [
+        'jenis' => FinancialBalance::TYPE_RECEIVABLE,
+        'ids' => [$wilayahANota->id, $wilayahBNota->id],
+        'wilayah_id' => $wilayahA->id,
+    ]))->assertOk()->assertSee('Wilayah: Wilayah A Manual Test')
+        ->assertSee($wilayahANota->source_code)->assertSee($wilayahBNota->source_code)
+        ->assertSee('@page { size: 210mm 330mm; margin: 8mm 5mm; }', false);
+
+    $this->get(route('pelunasan.print', [
+        'jenis' => FinancialBalance::TYPE_RECEIVABLE, 'ids' => [$wilayahANota->id],
+    ]))->assertOk()->assertDontSee('Wilayah:');
 
     $duplicateResponse = $this->actingAs($user)->get(route('pelunasan.piutang', [
         'wilayah_ids' => [$wilayahA->id],

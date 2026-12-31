@@ -43,7 +43,7 @@
     </style>
 @endif
 
-@if(!$isGiroPage)
+@if(!$isGiroPage || $isReceivable)
     <style>
         #statusPartyFilter + .select2-container { width: 100% !important; }
         #statusPartyFilter + .select2-container .select2-selection--single { height: calc(1.5em + .75rem + 2px); border: 2px solid #6c757d; border-radius: .375rem; }
@@ -98,13 +98,13 @@
                     <label class="form-label">Cari</label>
                     <input type="search" name="search" class="form-control" value="{{ $filters['search'] ?? '' }}" placeholder="Kode nota atau nama pihak">
                 </div>
-                @if(!$isGiroPage)
+                @if(!$isGiroPage || $isReceivable)
                     <div class="col-lg-4 col-md-6">
                         <label for="statusPartyFilter" class="form-label">{{ $isReceivable ? 'Outlet' : 'Distributor' }}</label>
                         <select name="party_id" id="statusPartyFilter" class="form-select">
                             <option value="">{{ $isReceivable ? '-- Semua Outlet --' : '-- Semua Distributor --' }}</option>
                             @if(!empty($selectedParty))
-                                <option value="{{ $selectedParty->id }}" selected>{{ $isReceivable ? $selectedParty->nama_outlet : $selectedParty->nama_distributor }}</option>
+                                <option value="{{ $selectedParty->id }}" selected>{{ $isReceivable ? $selectedParty->nama_outlet.($selectedParty->wilayah ? ' ('.$selectedParty->wilayah->nama_wilayah.')' : '') : $selectedParty->nama_distributor }}</option>
                             @endif
                         </select>
                     </div>
@@ -176,6 +176,9 @@
         <div class="card-body p-0">
             <form id="multi-print-form" method="GET" action="{{ route('pelunasan.print') }}" target="_blank">
                 <input type="hidden" name="jenis" value="{{ $type }}">
+                @if($isReceivable && !$isGiroPage && count($filters['wilayah_ids'] ?? []) === 1)
+                    <input type="hidden" name="wilayah_id" value="{{ $filters['wilayah_ids'][0] }}">
+                @endif
                 <div class="table-responsive">
                     <table class="table table-hover table-striped align-middle mb-0 pelunasan-table">
                         <thead class="table-dark">
@@ -336,10 +339,10 @@
                     width: '100%'
                 });
                 @endif
-                @if(!$isGiroPage)
+                @if(!$isGiroPage || $isReceivable)
                 jQuery('#statusPartyFilter').select2({
                     ajax: {url: @json(route('pelunasan.status_party_options')), dataType: 'json', delay: 250,
-                        data: params => ({jenis: @json($type), q: params.term || '', page: params.page || 1}),
+                        data: params => ({jenis: @json($type), giro: @json($isGiroPage ? '1' : '0'), q: params.term || '', page: params.page || 1}),
                         processResults: response => response},
                     placeholder: @json($isReceivable ? '-- Semua Outlet --' : '-- Semua Distributor --'),
                     allowClear: true,

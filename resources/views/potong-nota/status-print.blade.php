@@ -33,6 +33,11 @@
     </style>
     @include('print-monochrome')
     <x-batch-portrait-print />
+    @if($type === 'piutang')
+        <style>
+            @page { size: 210mm 330mm; margin: 8mm 5mm; }
+        </style>
+    @endif
 </head>
 <body>
 @php
@@ -51,6 +56,9 @@
 
     <h1 class="title">Rekap {{ ucfirst($type) }}</h1>
     <p class="company">UD. PMD</p>
+    @if($isReceivable && !empty($selectedWilayah))
+        <p class="company">Wilayah: {{ $selectedWilayah->nama_wilayah }}</p>
+    @endif
 
     @if($isPayable)
         <table class="utang-recap-table">

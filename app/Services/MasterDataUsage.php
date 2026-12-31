@@ -27,9 +27,9 @@ final class MasterDataUsage
         }
     }
 
-    public static function stockLocation(Barang $barang): ?string
+    public static function stockLocation(Barang $barang, bool $includeWarehouse = true): ?string
     {
-        if (max((int) $barang->qtystok, (int) $barang->stok_sub, (int) $barang->stok_super_sub) > 0) {
+        if ($includeWarehouse && max((int) $barang->qtystok, (int) $barang->stok_sub, (int) $barang->stok_super_sub) > 0) {
             return 'stok gudang';
         }
 

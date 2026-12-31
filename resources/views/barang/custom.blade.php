@@ -181,7 +181,7 @@
                                         data-label-pack="{{ $s->unitOptions()['pack']['label'] ?? '' }}"
                                         data-label-pcs="{{ $s->unitOptions()['pcs']['label'] ?? '' }}"
                                         {{ $barang->id_satuan == $s->id ? 'selected' : '' }}>
-                                        {{ collect($s->unitOptions())->map(fn ($unit) => $unit['label'].' / '.($unit['quantity'] ?? '-'))->implode(', ') }}
+                                        {{ collect($s->unitOptions())->map(fn ($unit, $key) => $unit['label'].' / '.($key === 'pcs' && (int) $s->pack > 0 && (int) $s->pcs > 0 && (int) $s->pcs % (int) $s->pack === 0 ? intdiv((int) $s->pcs, (int) $s->pack) : ($unit['quantity'] ?? '-')))->implode(', ') }}
                                     </option>
                                 @endforeach
                             </select>
@@ -330,7 +330,7 @@
                                         data-label-dus="{{ $s->unitOptions()['dus']['label'] ?? '' }}"
                                         data-label-pack="{{ $s->unitOptions()['pack']['label'] ?? '' }}"
                                         data-label-pcs="{{ $s->unitOptions()['pcs']['label'] ?? '' }}">
-                                        {{ collect($s->unitOptions())->map(fn ($unit) => $unit['label'].' / '.($unit['quantity'] ?? '-'))->implode(', ') }}
+                                        {{ collect($s->unitOptions())->map(fn ($unit, $key) => $unit['label'].' / '.($key === 'pcs' && (int) $s->pack > 0 && (int) $s->pcs > 0 && (int) $s->pcs % (int) $s->pack === 0 ? intdiv((int) $s->pcs, (int) $s->pack) : ($unit['quantity'] ?? '-')))->implode(', ') }}
                                     </option>
                                 @endforeach
                             </select>

@@ -119,6 +119,55 @@ function validPenjualanSalesPayload(array $context): array
     ];
 }
 
+it('blocks a unit change while the item has active route stock', function () {
+    $context = penjualanSalesContext();
+    $context['user']->update(['is_admin' => true]);
+    $new = Satuan::create(['dus' => 1, 'pack' => 4, 'pcs' => 40]);
+    $barang = $context['barang'];
+    $this->actingAs($context['user'])->from('/barang')->put('/barang/'.$barang->id, [
+        'id_satuan' => $new->id, 'nama_barang' => $barang->nama_barang, 'qtystok' => 20,
+        'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 600, 'harga_jual_dus' => 1000,
+    ])->assertSessionHasErrors('id_satuan');
+    expect($barang->fresh()->id_satuan)->not->toBe($new->id);
+});
+
+it('uses the changed conversion for a later route sale and its profit', function () {
+    $context = penjualanSalesContext();
+    $context['user']->update(['is_admin' => true]);
+    $context['route']->update(['CLOSING' => TblBarangkeluar::STATUS_SUDAH_CLOSING]);
+    $barang = $context['barang'];
+    $old = $barang->id_satuan;
+    $new = Satuan::create(['dus' => 1, 'pack' => 4, 'pcs' => 40]);
+    $this->actingAs($context['user'])->put('/barang/'.$barang->id, [
+        'id_satuan' => $new->id, 'nama_barang' => $barang->nama_barang, 'qtystok' => 20,
+        'stok_sub' => 0, 'stok_super_sub' => 0, 'harga_modal' => 600, 'harga_jual_dus' => 1000,
+    ])->assertSessionHasNoErrors();
+    $route = $context['route']->replicate();
+    $route->KD_NOTA_K = 'BK-PMD/0726-9002';
+    $route->CLOSING = TblBarangkeluar::STATUS_BELUM_CLOSING;
+    $route->save();
+    $line = TblBarangkeluarItem::create([
+        'BARANG_KELUAR_ID' => $route->id, 'KD_NOTA_K' => $route->KD_NOTA_K,
+        'ID_BARANG' => $barang->id, 'QTY' => 2, 'SISA_QTY' => 2,
+        'JENIS' => 'pack', 'NAMA_SATUAN' => 'PACK', 'INFO_BARANG' => ['nama_barang' => $barang->nama_barang],
+    ]);
+    $context['route'] = $route;
+    $context['line'] = $line;
+    $payload = validPenjualanSalesPayload($context);
+    $payload['items'] = [['barang_keluar_item_id' => $line->id, 'qty' => 1, 'harga_jual' => 200]];
+    $payload['bonus'] = [];
+    $payload['diskon_potongan'] = 0;
+    $payload['ppn'] = 0;
+    $this->post(route('penjualan_sales.store'), $payload)->assertSessionHasNoErrors();
+    $sale = PenjualanSales::firstOrFail();
+    expect($sale->items()->firstOrFail()->info_barang['modal_unit_factor_snapshot'])->toBe(4);
+    $response = $this->get(route('laporan_profit.index', ['source' => 'sales']))->assertOk();
+    expect($response->viewData('totalProfit'))->toBe(50);
+    $barang->update(['id_satuan' => $old, 'harga_modal' => 1200]);
+    $response = $this->get(route('laporan_profit.index', ['source' => 'sales']))->assertOk();
+    expect($response->viewData('totalProfit'))->toBe(50);
+});
+
 it('requires both Giro number and clearing date when saving a route sale', function (string $action, string $missing) {
     $context = penjualanSalesContext();
     $payload = validPenjualanSalesPayload($context);

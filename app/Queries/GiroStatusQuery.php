@@ -33,6 +33,9 @@ class GiroStatusQuery
                  0 AS deduction_amount, f.remaining_amount AS remaining_amount, ? AS giro_status',
                 ['hold']);
         $query = DB::query()->fromSub($holds->unionAll($legacy), 'instruments');
+        if ($accountType === 'piutang' && !empty($filters['party_id'])) {
+            $query->where('instruments.outlet_id', (int) $filters['party_id']);
+        }
         if ($accountType === 'piutang' && !empty($filters['wilayah_ids'])) {
             $query->whereExists(fn ($q) => $q->selectRaw('1')->from('outlets as o')
                 ->whereColumn('o.id', 'instruments.outlet_id')->whereIn('o.id_wilayah', $filters['wilayah_ids']));

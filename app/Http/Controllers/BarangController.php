@@ -253,6 +253,7 @@ class BarangController extends Controller
         DB::transaction(function () use ($id, $validated) {
             $barang = Barang::lockForUpdate()->findOrFail($id);
             MasterDataUsage::requireActive($barang, 'is_active');
+            $this->ensureUnitChangeAllowed($barang, $validated);
             $barang->fill($validated)->load('satuan');
             $barang->normalizeStockToDus();
             $barang->grand_total = (int) $barang->qtystok * (int) $barang->harga_modal;
@@ -309,11 +310,7 @@ class BarangController extends Controller
             $this->validateCustomStock($target, $validated, $barang);
             $changedUnit = (int) $barang->id_satuan !== (int) $target->id;
             $sameConversion = $previous && collect(['dus', 'pack', 'pcs'])->every(fn ($key) => $previous->{$key} == $target->{$key});
-            if ($changedUnit && (!$sameConversion || array_diff(array_keys($previous?->unitOptions() ?? []), array_keys($target->unitOptions())))) {
-                if (MasterDataUsage::stockLocation($barang) || MasterDataUsage::barangHasHistory($barang)) {
-                    throw ValidationException::withMessages(['id_satuan' => 'Satuan tidak dapat diganti karena konversi atau jenis satuan berbeda dan barang memiliki stok atau riwayat.']);
-                }
-            }
+            $this->ensureUnitChangeAllowed($barang, $validated);
             $stockUnchanged = collect(['qtystok', 'stok_sub', 'stok_super_sub'])->every(fn ($key) => (int) $barang->{$key} === (int) $validated[$key]);
             $labelOnly = $changedUnit && $sameConversion && $stockUnchanged && (int) $barang->harga_jual_dus === (int) $validated['harga_jual_dus'];
             $preserveCustomPrices = $target->custom_units && (!$changedUnit || $sameConversion)
@@ -332,6 +329,22 @@ class BarangController extends Controller
             $barang->save();
         }, 3);
         return redirect()->route('barang.index')->with('success', '✅ Data barang berhasil diperbarui.');
+    }
+
+    private function ensureUnitChangeAllowed(Barang $barang, array $validated): void
+    {
+        if ((int) $barang->id_satuan === (int) $validated['id_satuan']) {
+            return;
+        }
+
+        if ((int) $barang->stok_sub !== 0 || (int) $barang->stok_super_sub !== 0
+            || (int) $validated['stok_sub'] !== 0 || (int) $validated['stok_super_sub'] !== 0) {
+            throw ValidationException::withMessages(['id_satuan' => 'Satuan hanya dapat diganti jika stok Pack dan Pcs adalah nol.']);
+        }
+
+        if ($location = MasterDataUsage::stockLocation($barang, false)) {
+            throw ValidationException::withMessages(['id_satuan' => "Satuan tidak dapat diganti karena barang masih memiliki stok aktif di {$location}."]);
+        }
     }
 
     public function destroy($id)
