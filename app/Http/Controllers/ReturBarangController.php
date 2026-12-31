@@ -115,7 +115,7 @@ class ReturBarangController extends Controller
         $distributors = Distributor::whereKey(old('distributor_id', 0))->get(['id', 'nama_distributor']);
         $stocks = ReturStock::with(['returItem.returBarang.outlet'])
             ->where('qty_sisa', '>', 0)
-            ->whereHas('returItem.returBarang', fn ($query) => $query->whereIn('source_type', $this->customerSourceTypes()))
+            ->whereHas('returItem.returBarang', fn ($query) => $query->whereIn('source_type', $this->distributorSourceTypes()))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
@@ -162,8 +162,8 @@ class ReturBarangController extends Controller
             if ($stocks->count() !== $rows->count()) {
                 throw ValidationException::withMessages(['items' => 'Ada Retur Stok yang tidak ditemukan.']);
             }
-            if ($stocks->contains(fn (ReturStock $stock) => !in_array($stock->returItem->returBarang->source_type, $this->customerSourceTypes(), true))) {
-                throw ValidationException::withMessages(['items' => 'Retur Distributor hanya bisa mengambil barang dari Retur Stok Penjualan Kantor atau Sales.']);
+            if ($stocks->contains(fn (ReturStock $stock) => !in_array($stock->returItem->returBarang->source_type, $this->distributorSourceTypes(), true))) {
+                throw ValidationException::withMessages(['items' => 'Sumber barang Retur Stok tidak dapat diproses ke distributor.']);
             }
 
             $prepared = $rows->map(function (array $row, int $index) use ($stocks) {
@@ -964,6 +964,11 @@ class ReturBarangController extends Controller
     private function customerSourceTypes(): array
     {
         return [ReturBarang::SOURCE_KANTOR, ReturBarang::SOURCE_SALES];
+    }
+
+    private function distributorSourceTypes(): array
+    {
+        return [...$this->customerSourceTypes(), ReturBarang::SOURCE_MAIN_STOCK];
     }
 
     private function processTypes(): array

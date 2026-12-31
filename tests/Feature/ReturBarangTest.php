@@ -114,6 +114,47 @@ it('stores the custom unit label for a return', function () {
     $this->get(route('retur_barang.distributor.create'))->assertOk()->assertSee('Karung');
 });
 
+it('shows and processes warehouse return stock for each supported unit without changing main stock again', function (string $unit, string $column, bool $custom) {
+    $context = returBarangOfficeContext();
+    if ($custom) {
+        config()->set('features.custom_units', true);
+        $context['barang']->satuan->update(['custom_units' => true, 'nama_dus' => 'Karung', 'nama_pack' => 'Ikat', 'nama_pcs' => 'Buah']);
+    }
+    $context['barang']->update(['qtystok' => 5, 'stok_sub' => 5, 'stok_super_sub' => 5]);
+    $this->actingAs($context['user'])->post(route('barang.send_to_retur_stock'), [
+        'barang_id' => $context['barang']->id, 'qty' => 2, 'jenis' => $unit, 'tanggal_retur' => '2026-07-21 10:00:00',
+    ])->assertSessionHasNoErrors();
+    $stock = ReturStock::firstOrFail();
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Gudang Test', 'no_telp' => '081234']);
+    $this->get(route('retur_barang.distributor.create'))->assertOk()->assertSee($stock->kode_retur);
+    $this->post(route('retur_barang.distributor.store'), [
+        'distributor_id' => $supplier->id, 'tanggal_proses' => '2026-07-21 12:00:00',
+        'items' => [['retur_stock_id' => $stock->id, 'qty' => 1, 'harga_satuan' => 1000]],
+    ])->assertSessionHasNoErrors();
+    expect($stock->fresh()->qty_sisa)->toBe(1)
+        ->and((int) $context['barang']->fresh()->{$column})->toBe(3)
+        ->and(ReturBarangProcess::where('process_type', ReturBarangProcess::TYPE_DISTRIBUTOR)->count())->toBe(1);
+})->with([
+    ['dus', 'qtystok', false], ['pack', 'stok_sub', false], ['pcs', 'stok_super_sub', false],
+    ['dus', 'qtystok', true], ['pack', 'stok_sub', true], ['pcs', 'stok_super_sub', true],
+]);
+
+it('rejects a distributor quantity exceeding warehouse return stock without consuming it', function () {
+    $context = returBarangOfficeContext();
+    $this->actingAs($context['user'])->post(route('barang.send_to_retur_stock'), [
+        'barang_id' => $context['barang']->id, 'qty' => 1, 'jenis' => 'dus', 'tanggal_retur' => '2026-07-21 10:00:00',
+    ])->assertSessionHasNoErrors();
+    $stock = ReturStock::firstOrFail();
+    $supplier = Distributor::create(['nama_distributor' => 'Supplier Batas Test', 'no_telp' => '081234']);
+    $this->post(route('retur_barang.distributor.store'), [
+        'distributor_id' => $supplier->id, 'tanggal_proses' => '2026-07-21 12:00:00',
+        'items' => [['retur_stock_id' => $stock->id, 'qty' => 2, 'harga_satuan' => 1000]],
+    ])->assertSessionHasErrors('items.0.qty');
+    expect($stock->fresh()->qty_sisa)->toBe(1)
+        ->and((int) $context['barang']->fresh()->qtystok)->toBe(4)
+        ->and(ReturBarangProcess::count())->toBe(0);
+});
+
 it('rejects unavailable units when transferring warehouse stock to returns', function () {
     config()->set('features.custom_units', true);
     $context = returBarangOfficeContext();
