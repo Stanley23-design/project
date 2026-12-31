@@ -5,7 +5,7 @@
 @endphp
 <article class="invoice">
     <header class="invoice-header">
-        <div><strong class="brand-mark">PMD</strong><span class="brand-name">UD. P M D</span><div class="brand-subtitle">Bukti penjualan outlet dari barang lebih</div></div>
+        <div><x-pmd-invoice-logo /></div>
         <div class="invoice-heading"><h1>Nota Penjualan Outlet</h1><div>{{ $process->KD_NOTA_PROSES }}</div></div>
     </header>
     <section class="info-grid">

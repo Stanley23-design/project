@@ -103,11 +103,7 @@
 <main class="invoice">
     <header class="invoice-header">
         <div class="brand">
-            <div class="brand-mark">PMD</div>
-            <div>
-                <p class="brand-name">UD. P M D</p>
-                <p class="brand-subtitle">Return receipt</p>
-            </div>
+            <x-pmd-invoice-logo />
         </div>
         <div>
             <h1 class="invoice-title">Nota Retur Barang</h1>

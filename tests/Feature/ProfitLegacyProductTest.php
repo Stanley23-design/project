@@ -45,7 +45,9 @@ it('does not use an incorrect or missing legacy product id and warns that filter
     $response = $this->actingAs(User::factory()->create(['is_admin' => true]))->get(route('laporan_profit.index', ['source' => 'kantor']))->assertOk();
     $row = $response->viewData('reports')->getCollection()->first();
     expect($row['modal_barang'])->toBe(0)->and($row['is_incomplete'])->toBeTrue()->and($response->viewData('legacyItemsIncomplete'))->toBeTrue();
-    $response->assertSee('Data modal belum lengkap');
+    $response->assertDontSee('Data modal belum lengkap')
+        ->assertDontSee('Modal atau konversi satuan historis')
+        ->assertDontSee('Nota Oktober–Desember 2026');
 })->with(['case', 'different', 'missing']);
 
 it('does not change normal barang_id resolution when a legacy name differs', function () {
@@ -106,7 +108,7 @@ it('rounds a proportionate invoice discount without changing saved invoices or s
         ->and($f['product']->fresh()->only(array_keys($stock)))->toBe($stock);
 });
 
-it('freezes a labeled estimate for a past sale without changing its invoice or using it outside its date range', function () {
+it('freezes an estimate for a past sale without changing its invoice or using it outside its date range', function () {
     if (!\Illuminate\Support\Facades\Schema::hasTable('profit_cost_estimates')) {
         \Illuminate\Support\Facades\Schema::create('profit_cost_estimates', function ($table) {
             $table->id(); $table->unsignedBigInteger('barang_id')->unique(); $table->bigInteger('harga_modal');
@@ -123,7 +125,7 @@ it('freezes a labeled estimate for a past sale without changing its invoice or u
     $row = $response->viewData('reports')->getCollection()->first();
     expect($response->viewData('totalModal'))->toBe(100000)->and($response->viewData('totalProfit'))->toBe(200000)->and($row['modal_barang'])->toBe(100000)->and($row['profit'])->toBe(200000)
         ->and(DB::table('penjualan_kantors')->where('kd_nota_beli', 'PK-FROZEN-ESTIMATE')->first())->toEqual($before);
-    $response->assertSee('estimasi');
+    expect($response->viewData('hasHistoricalEstimates'))->toBeTrue();
     DB::table('penjualan_kantors')->where('kd_nota_beli', 'PK-FROZEN-ESTIMATE')->update(['tanggal_penjualan' => '2026-09-30 12:00:00']);
     $response = $this->get(route('laporan_profit.index', ['source' => 'kantor']))->assertOk();
     expect($response->viewData('totalModal'))->toBe(200000);

@@ -109,6 +109,7 @@ it('stores the custom unit label for a return', function () {
     $retur = ReturBarang::with('items')->firstOrFail();
     expect($retur->items->first()->nama_satuan)->toBe('Karung');
     $this->get(route('retur_barang.show', $retur))->assertOk()->assertSee('Karung');
+    $this->get(route('retur_barang.print_single', $retur))->assertOk()->assertSee('alt="Logo PMD"', false)->assertSee('PUTRA MANDIRI');
     $this->get(route('retur_barang.stock'))->assertOk()->assertSee('Karung');
     $this->get(route('retur_barang.distributor.create'))->assertOk()->assertSee('Karung');
 });

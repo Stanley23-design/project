@@ -663,6 +663,7 @@ it('lists, details, and prints only Kelebihan outlet-sale processes', function (
         ->assertOk()
         ->assertSee('Nota Penjualan Outlet')
         ->assertSee($sale->KD_NOTA_PROSES)
+        ->assertSee('alt="Logo PMD"', false)->assertSee('PUTRA MANDIRI')
         ->assertSee('PJO-KLB-PMD')
         ->assertSee('color: #000');
 

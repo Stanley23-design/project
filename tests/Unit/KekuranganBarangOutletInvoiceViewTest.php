@@ -31,6 +31,8 @@ it('renders outlet process details as an invoice with saved item totals', functi
 
     expect($html)
         ->toContain('Nota Penjualan Outlet')
+        ->toContain('alt="Logo PMD"')
+        ->toContain('PUTRA MANDIRI')
         ->toContain('PJO-PMD/0926-0001')
         ->toContain('Outlet Makassar')
         ->toContain('Pop Mie')

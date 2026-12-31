@@ -29,7 +29,8 @@ it('prints compact sales invoice columns and effective percentage discounts', fu
     $sale = PenjualanSales::firstOrFail();
     $this->get(route('penjualan_sales.print_single', $sale))->assertOk()
         ->assertSee('Diskon Rp')->assertSee('Diskon %')->assertSee('14.5%')
-        ->assertDontSee('Informasi Pembayaran')->assertSee('Sales / Admin');
+        ->assertDontSee('Informasi Pembayaran')->assertSee('Sales / Admin')
+        ->assertSee('alt="Logo PMD"', false)->assertSee('PUTRA MANDIRI');
 });
 
 function penjualanSalesContext(int $routeQuantity = 10): array

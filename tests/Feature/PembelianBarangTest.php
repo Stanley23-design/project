@@ -26,7 +26,8 @@ it('prints purchase unit discounts in the compact invoice without changing stock
     $stockBefore = $barang->fresh()->qtystok;
     $this->get(route('pembelian_barang.print_single', $purchase))->assertOk()
         ->assertSee('Diskon Rp')->assertSee('Diskon %')->assertSee('16.21%')
-        ->assertDontSee('Informasi Pembayaran')->assertSee('Distributor');
+        ->assertDontSee('Informasi Pembayaran')->assertSee('Distributor')
+        ->assertSee('alt="Logo PMD"', false)->assertSee('PUTRA MANDIRI');
     expect($barang->fresh()->qtystok)->toBe($stockBefore);
 });
 
