@@ -13,6 +13,7 @@ use App\Http\Controllers\KaryawanController;
 use App\Http\Controllers\KekuranganBarangController;
 use App\Http\Controllers\OutletController;
 use App\Http\Controllers\PelunasanController;
+use App\Http\Controllers\PaymentCorrectionController;
 use App\Http\Controllers\PembelianBarangController;
 use App\Http\Controllers\PenjualanKantorController;
 use App\Http\Controllers\PenjualanSalesController;
@@ -283,6 +284,9 @@ Route::middleware(['auth', 'page.access'])->group(function () {
     });
 
     Route::prefix('pelunasan')->name('pelunasan.')->group(function () {
+        Route::get('/koreksi/{type}/{id}', [PaymentCorrectionController::class, 'edit'])->name('correction.edit');
+        Route::put('/koreksi/{type}/{id}', [PaymentCorrectionController::class, 'update'])->name('correction.update');
+        Route::get('/riwayat-giro/{id}', [PaymentCorrectionController::class, 'giroHistory'])->name('correction.giro_history');
         Route::get('/party-options', [PelunasanController::class, 'partyOptions'])->name('party_options');
         Route::get('/status-party-options', [PelunasanController::class, 'statusPartyOptions'])->withoutMiddleware('page.access')->name('status_party_options');
         Route::get('/', [PelunasanController::class, 'index'])->name('index');

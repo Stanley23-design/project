@@ -720,6 +720,53 @@ it('records office credit incentive proportionally on every pelunasan date', fun
         ->and($earnings->sum('incentive_amount'))->toBe(6)
         ->and(Pelunasan::where('metode', Pelunasan::METHOD_PAYMENT)->count())->toBe(2);
 });
+it('recalculates the office incentive when the latest settlement is corrected', function () {
+    $this->travelTo(\Carbon\CarbonImmutable::parse('2027-01-02 10:00:00', 'Asia/Makassar'));
+    $context = officeUnitStockContext();
+    $credit = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail();
+    SalesIncentiveSetting::current()->update(['office_credit_giro_percent' => 2]);
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), [
+        'kd_nota_beli' => 'PKN-PMD/0127-0912', 'tanggal_penjualan' => '2027-01-02 02:00:00',
+        'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $credit->id, 'hari_cair_kredit' => 30,
+        'insentif_enabled' => 1, 'items' => [['barang_id' => $context['mainProduct']->id,
+            'nama_barang' => $context['mainProduct']->nama_barang, 'qty' => 2, 'jenis' => 'pack', 'harga_jual' => 150]],
+    ])->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    $balance = FinancialBalance::where('source_type', FinancialBalance::SOURCE_OFFICE_SALE)->where('source_id', $sale->id)->firstOrFail();
+    $this->post(route('pelunasan.store'), ['jenis' => 'piutang', 'financial_balance_id' => $balance->id,
+        'tanggal_pelunasan' => '2027-01-02 02:00:00', 'metode_pembayaran' => 'transfer', 'total_bayar' => 100])->assertSessionHasNoErrors();
+    $payment = Pelunasan::where('financial_balance_id', $balance->id)->firstOrFail();
+    expect(SalesIncentiveEarning::where('pelunasan_id', $payment->id)->firstOrFail()->incentive_amount)->toBe(2);
+    app(\App\Services\PaymentCorrectionService::class)->correctSettlement($payment->id,
+        ['tanggal_pelunasan' => '2027-01-02 10:00:00', 'total_bayar' => 150, 'metode_pembayaran' => 'transfer'], $context['user']);
+    expect(SalesIncentiveEarning::where('pelunasan_id', $payment->id)->firstOrFail()->incentive_amount)->toBe(3)
+        ->and($balance->fresh()->remaining_amount)->toBe(150);
+});
+
+it('reopens a fully paid office invoice and removes its incentive value when payment is corrected to zero', function () {
+    $this->travelTo(\Carbon\CarbonImmutable::parse('2027-01-02 10:00:00', 'Asia/Makassar'));
+    $context = officeUnitStockContext();
+    $credit = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail();
+    SalesIncentiveSetting::current()->update(['office_credit_giro_percent' => 2]);
+    $this->actingAs($context['user'])->post(route('penjualan_kantor.store'), [
+        'kd_nota_beli' => 'PKN-PMD/0127-0913', 'tanggal_penjualan' => '2027-01-02 02:00:00',
+        'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $credit->id, 'hari_cair_kredit' => 30,
+        'insentif_enabled' => 1, 'items' => [['barang_id' => $context['mainProduct']->id,
+            'nama_barang' => $context['mainProduct']->nama_barang, 'qty' => 2, 'jenis' => 'pack', 'harga_jual' => 150]],
+    ])->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    $balance = FinancialBalance::where('source_type', FinancialBalance::SOURCE_OFFICE_SALE)->where('source_id', $sale->id)->firstOrFail();
+    $this->post(route('pelunasan.store'), ['jenis' => 'piutang', 'financial_balance_id' => $balance->id,
+        'tanggal_pelunasan' => '2027-01-02 02:00:00', 'metode_pembayaran' => 'transfer', 'total_bayar' => 300])->assertSessionHasNoErrors();
+    $payment = Pelunasan::where('financial_balance_id', $balance->id)->firstOrFail();
+    expect($sale->tblPenjualankantor->fresh()->sts_lunas)->toBeTruthy();
+    app(\App\Services\PaymentCorrectionService::class)->correctSettlement($payment->id,
+        ['tanggal_pelunasan' => '2027-01-02 10:00:00', 'total_bayar' => 0, 'metode_pembayaran' => 'transfer'], $context['user']);
+    expect($balance->fresh()->remaining_amount)->toBe(300)
+        ->and($sale->tblPenjualankantor->fresh()->sts_lunas)->toBeFalsy()
+        ->and(SalesIncentiveEarning::where('pelunasan_id', $payment->id)->sum('incentive_amount'))->toEqual(0);
+});
+
 it('uses an optional manual nota code for office sales and falls back to the generated code when blank', function () {
     $context = officeUnitStockContext();
     $payload = [

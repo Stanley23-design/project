@@ -257,7 +257,7 @@
                 <div class="fw-semibold mb-2">Riwayat Pelunasan</div>
                 <div class="table-responsive">
                     <table class="table table-sm table-bordered nota-table mb-0">
-                        <thead class="table-light"><tr><th>Kode</th><th>Tanggal</th><th>Metode</th><th class="text-end">Total</th><th class="text-end">Sisa</th></tr></thead>
+                        <thead class="table-light"><tr><th>Kode</th><th>Tanggal</th><th>Metode</th><th class="text-end">Total</th><th class="text-end">Sisa</th>@if(config('features.payment_correction'))<th>Aksi</th>@endif</tr></thead>
                         <tbody>
                             @foreach($financialBalance->pelunasans as $payment)
                                 <tr>
@@ -266,6 +266,9 @@
                                     <td>{{ ucwords(str_replace('_', ' ', $payment->metode)) }}</td>
                                     <td class="text-end">Rp {{ number_format($payment->total_bayar, 0, ',', '.') }}</td>
                                     <td class="text-end">Rp {{ number_format($payment->saldo_sesudah, 0, ',', '.') }}</td>
+                                    @if(config('features.payment_correction'))
+                                        <td>@if($payment->metode === \App\Models\Pelunasan::METHOD_PAYMENT && auth()->user()->canAccessPage('pelunasan_'.$financialBalance->account_type))<a class="btn btn-sm btn-outline-primary" href="{{ route('pelunasan.correction.edit', ['pelunasan', $payment->id]) }}">Edit</a>@endif</td>
+                                    @endif
                                 </tr>
                             @endforeach
                         </tbody>

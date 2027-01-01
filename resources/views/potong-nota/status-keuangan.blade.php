@@ -248,6 +248,9 @@
                                             @if($isGiroPage && $record->remaining_amount > 0)
                                                 <a href="{{ route('pelunasan.giro_payment.create', array_merge(\Illuminate\Support\Arr::except(request()->query(), ['giro_hold_id', 'financialBalance', 'accountType']), ['accountType' => $type, 'financialBalance' => $record->id], $record->giro_hold_id ? ['giro_hold_id' => $record->giro_hold_id] : [])) }}" class="btn btn-sm btn-outline-success">Bayar</a>
                                             @endif
+                                            @if($isGiroPage && config('features.payment_correction') && $record->giro_hold_id)
+                                                <a href="{{ route('pelunasan.correction.giro_history', $record->giro_hold_id) }}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                            @endif
                                         </div>
                                     </td>
                                 </tr>

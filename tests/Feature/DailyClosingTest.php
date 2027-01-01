@@ -116,7 +116,7 @@ it('groups every source by system input day and calculates fresh money once', fu
     $inputTime = CarbonImmutable::parse('2026-07-06 01:00:00', 'UTC');
     $this->travelTo($inputTime);
 
-    $user = User::factory()->create(['name' => 'Admin Closing']);
+    $user = User::factory()->create(['name' => 'Admin Closing', 'is_admin' => true]);
     $cash = JenisPembayaran::where('nama_jenis', 'Cash')->firstOrFail();
     $credit = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail();
     $distributor = Distributor::create([

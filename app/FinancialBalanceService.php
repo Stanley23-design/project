@@ -8,6 +8,7 @@ use App\Models\PenjualanKantor;
 use App\Models\PenjualanSales;
 use App\Models\TblBelibarang;
 use App\Models\TblPenjualankantor;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -159,6 +160,21 @@ class FinancialBalanceService
         $locked->remaining_amount = max(0, (int) $locked->original_amount - (int) $locked->paid_amount - (int) $locked->deduction_amount);
         $locked->status = $this->statusFor($locked);
         $locked->save();
+        $this->syncSourceStatus($locked);
+
+        return $locked;
+    }
+
+    /** Replace one recorded payment amount while holding the balance row lock. */
+    public function correctPaymentAmount(FinancialBalance $balance, int $oldAmount, int $newAmount): FinancialBalance
+    {
+        if (DB::transactionLevel() < 1) {
+            throw new \LogicException('Payment corrections require a database transaction.');
+        }
+
+        $locked = FinancialBalance::query()->lockForUpdate()->findOrFail($balance->id);
+        $values = app(\App\Services\PaymentCorrectionBalance::class)->calculate($locked, $oldAmount, $newAmount);
+        $locked->fill($values)->save();
         $this->syncSourceStatus($locked);
 
         return $locked;

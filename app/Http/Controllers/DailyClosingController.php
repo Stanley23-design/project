@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\DailyClosingCalculator;
 use App\Models\DailyClosing;
 use App\Services\DatabaseBackupService;
+use App\Services\PaymentClosingDayLock;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -76,15 +78,35 @@ class DailyClosingController extends Controller
                 ->with('info', 'Tanggal tersebut sudah pernah di-closing. Rekap tersimpan ditampilkan kembali.');
         }
 
-        $closing = DB::transaction(function () use ($validated, $calculator, $request) {
+        // A waiting closing must read the payment values committed by the lock
+        // holder, rather than an older REPEATABLE READ snapshot.
+        if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)
+            && DB::transactionLevel() === 0 && Schema::hasTable('payment_closing_day_locks')) {
+            DB::statement('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        }
+        [$closing, $created] = DB::transaction(function () use ($validated, $calculator, $request) {
+            if (Schema::hasTable('payment_closing_day_locks')) {
+                app(PaymentClosingDayLock::class)->acquire($validated['closing_date']);
+            }
+            $existing = DailyClosing::query()->where('closing_date', '>=', $validated['closing_date'])
+                ->where('closing_date', '<', CarbonImmutable::parse($validated['closing_date'])->addDay()->toDateString())
+                ->lockForUpdate()->first();
+            if ($existing) {
+                return [$existing, false];
+            }
             $summary = $calculator->calculate($validated['closing_date']);
 
-            return DailyClosing::create($summary + [
+            return [DailyClosing::create($summary + [
                 'closed_by' => $request->user()->id,
                 'closed_by_name' => $request->user()->name,
                 'closed_at' => now(),
-            ]);
+            ]), true];
         }, 3);
+
+        if (!$created) {
+            return redirect()->route('daily_closing.show', $closing)
+                ->with('info', 'Tanggal tersebut sudah pernah di-closing. Rekap tersimpan ditampilkan kembali.');
+        }
 
         return $this->backupClosing($closing, $backups, true);
     }

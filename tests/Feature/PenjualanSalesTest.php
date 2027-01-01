@@ -780,6 +780,27 @@ it('records credit incentive proportionally for every actual pelunasan date', fu
         ->assertSee('Rp 12,-');
 });
 
+it('recalculates the route incentive when the latest settlement is corrected', function () {
+    $this->travelTo(\Carbon\CarbonImmutable::parse('2027-01-02 10:00:00', 'Asia/Makassar'));
+    $context = penjualanSalesContext();
+    SalesIncentiveSetting::current()->update(['credit_giro_percent' => 1]);
+    $payload = validPenjualanSalesPayload($context);
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id;
+    $payload['hari_cair_kredit'] = 30;
+    $payload['insentif_enabled'] = 1;
+    $this->actingAs($context['user'])->post(route('penjualan_sales.store'), $payload)->assertSessionHasNoErrors();
+    $sale = PenjualanSales::firstOrFail();
+    $balance = FinancialBalance::where('source_type', FinancialBalance::SOURCE_ROUTE_SALE)->where('source_id', $sale->id)->firstOrFail();
+    $this->post(route('pelunasan.store'), ['jenis' => 'piutang', 'financial_balance_id' => $balance->id,
+        'tanggal_pelunasan' => '2027-01-02 02:00:00', 'metode_pembayaran' => 'transfer', 'total_bayar' => 1000])->assertSessionHasNoErrors();
+    $payment = Pelunasan::where('financial_balance_id', $balance->id)->firstOrFail();
+    expect(SalesIncentiveEarning::where('pelunasan_id', $payment->id)->firstOrFail()->incentive_amount)->toBe(10);
+    app(\App\Services\PaymentCorrectionService::class)->correctSettlement($payment->id,
+        ['tanggal_pelunasan' => '2027-01-02 10:00:00', 'total_bayar' => 1500, 'metode_pembayaran' => 'transfer'], $context['user']);
+    expect(SalesIncentiveEarning::where('pelunasan_id', $payment->id)->firstOrFail()->incentive_amount)->toBe(15)
+        ->and($balance->fresh()->paid_amount)->toBe(1500);
+});
+
 it('rejects combined sale and bonus quantity above remaining route stock', function () {
     $context = penjualanSalesContext(3);
     $payload = validPenjualanSalesPayload($context);
