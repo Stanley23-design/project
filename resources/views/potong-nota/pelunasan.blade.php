@@ -30,7 +30,7 @@
                         <select name="party_id" id="partySelect" class="form-select">
                             <option value="">-- Pilih {{ $type === 'piutang' ? 'Outlet' : 'Distributor' }} --</option>
                             @foreach($parties as $party)
-                                @php($partyName = $type === 'piutang' ? $party->nama_outlet : $party->nama_distributor)
+                                @php($partyName = $type === 'piutang' ? $party->nama_outlet.($party->wilayah ? ' ('.$party->wilayah->nama_wilayah.')' : '') : $party->nama_distributor)
                                 <option value="{{ $party->id }}" @selected($partyId === $party->id)>{{ $partyName }}</option>
                             @endforeach
                         </select>

@@ -51,6 +51,33 @@ it('moves a historical outlet in and out of the inactive list without removing i
     expect($outlet->fresh()->is_active)->toBeTrue();
 });
 
+it('hides inactive outlets from payment input search while preserving access to their receivables', function () {
+    $active = activationOutlet('Outlet Aktif Pelunasan');
+    $inactive = $active->replicate()->forceFill(['nama_outlet' => 'Outlet Nonaktif Pelunasan', 'is_active' => false]);
+    $inactive->save();
+    $balance = \App\Models\FinancialBalance::create([
+        'account_type' => 'piutang', 'source_type' => 'test', 'source_id' => 123,
+        'source_code' => 'NOTA-OUTLET-NONAKTIF', 'outlet_id' => $inactive->id, 'party_name' => $inactive->nama_outlet,
+        'transaction_date' => '2027-01-02 10:00:00', 'payment_type' => 'Kredit', 'original_amount' => 100000,
+        'paid_amount' => 0, 'deduction_amount' => 0, 'remaining_amount' => 100000, 'status' => 'unpaid',
+    ]);
+    $this->actingAs(User::factory()->create(['is_admin' => true]));
+    $this->getJson(route('pelunasan.party_options', ['jenis' => 'piutang', 'q' => 'Outlet Aktif Pelunasan']))
+        ->assertOk()->assertJsonPath('results.0.id', (string) $active->id)
+        ->assertJsonPath('results.0.text', 'Outlet Aktif Pelunasan (Wilayah Uji Arsip)');
+    $this->getJson(route('pelunasan.party_options', ['jenis' => 'piutang', 'selected_id' => $active->id]))
+        ->assertOk()->assertJsonPath('results.0.text', 'Outlet Aktif Pelunasan (Wilayah Uji Arsip)');
+    $this->getJson(route('pelunasan.party_options', ['jenis' => 'piutang', 'q' => 'Outlet Nonaktif Pelunasan']))
+        ->assertOk()->assertJsonCount(0, 'results');
+    $this->getJson(route('pelunasan.status_party_options', ['jenis' => 'piutang', 'q' => 'Outlet Nonaktif Pelunasan']))
+        ->assertOk()->assertJsonPath('results.0.id', (string) $inactive->id);
+    $this->get(route('pelunasan.index', ['jenis' => 'piutang', 'party_id' => $inactive->id, 'financial_balance_id' => $balance->id]))
+        ->assertOk()->assertSee('Outlet Nonaktif Pelunasan (Wilayah Uji Arsip)')->assertSee('NOTA-OUTLET-NONAKTIF');
+    $distributor = Distributor::create(['nama_distributor' => 'Distributor Pelunasan Uji', 'no_telp' => '0000000']);
+    $this->getJson(route('pelunasan.party_options', ['jenis' => 'utang', 'selected_id' => $distributor->id]))
+        ->assertOk()->assertJsonPath('results.0.text', 'Distributor Pelunasan Uji');
+});
+
 it('moves a zero-stock product out of new lookups while keeping it selectable in Kartu Stok', function () {
     $barang = activationBarang();
     $this->actingAs(User::factory()->create(['is_admin' => true]));

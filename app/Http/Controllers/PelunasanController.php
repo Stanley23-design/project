@@ -53,7 +53,10 @@ class PelunasanController extends Controller
             return response()->json(['errors' => ['jenis' => ['Jenis akun tidak valid.']]], 422);
         }
         return $type === FinancialBalance::TYPE_RECEIVABLE
-            ? \App\Queries\SelectOptions::respond($request, Outlet::query(), 'nama_outlet', ['id', 'nama_outlet'])
+            ? \App\Queries\SelectOptions::respond($request, Outlet::active()->with('wilayah:id,nama_wilayah'), 'nama_outlet', ['id', 'nama_outlet', 'id_wilayah'], fn ($outlet) => [
+                'id' => (string) $outlet->id,
+                'text' => $outlet->nama_outlet.($outlet->wilayah ? ' ('.$outlet->wilayah->nama_wilayah.')' : ''),
+            ])
             : \App\Queries\SelectOptions::respond($request, Distributor::query(), 'nama_distributor', ['id', 'nama_distributor']);
     }
 
@@ -69,7 +72,7 @@ class PelunasanController extends Controller
         $type = $filters['jenis'] ?? FinancialBalance::TYPE_PAYABLE;
         $partyId = isset($filters['party_id']) ? (int) $filters['party_id'] : null;
         $parties = !$partyId ? collect() : ($type === FinancialBalance::TYPE_RECEIVABLE
-            ? Outlet::whereKey($partyId)->get(['id', 'nama_outlet'])
+            ? Outlet::with('wilayah:id,nama_wilayah')->whereKey($partyId)->get(['id', 'nama_outlet', 'id_wilayah'])
             : Distributor::whereKey($partyId)->get(['id', 'nama_distributor']));
         $balanceQuery = FinancialBalance::with(['outlet', 'distributor'])
             ->where('account_type', $type)
