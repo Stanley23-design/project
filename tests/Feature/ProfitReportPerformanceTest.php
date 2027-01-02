@@ -53,6 +53,29 @@ it('hydrates only the selected profit page while keeping full filtered totals', 
         ->assertOk()->viewData('reports')->total())->toBe(0);
 });
 
+it('displays Makassar time and filters both sales sources at local day boundaries', function () {
+    profitPerformanceOffice(4);
+    $times = ['2027-01-01 15:59:59', '2027-01-01 16:00:00', '2027-01-02 15:59:59', '2027-01-02 16:00:00'];
+    foreach ($times as $index => $time) {
+        DB::table('penjualan_kantors')->where('kd_nota_beli', 'PK-PROFIT-'.($index + 1))->update(['tanggal_penjualan' => $time]);
+    }
+    $route = DB::table('tbl_barangkeluar')->insertGetId(['NO_NOTA_K' => 1, 'KD_NOTA_K' => 'BK-TZ',
+        'TGL_TRANSAKSI' => '2027-01-01', 'WKT_TRANSAKSI' => '16:00:00']);
+    $outlet = \App\Models\Outlet::firstOrFail();
+    foreach ($times as $index => $time) {
+        DB::table('penjualan_sales')->insert(['kd_nota_p' => 'PJS-TZ-'.($index + 1), 'kd_nota_k' => 'BK-TZ',
+            'barang_keluar_id' => $route, 'outlet_id' => $outlet->id, 'nama_user' => 'Tester', 'tanggal_penjualan' => $time]);
+    }
+    $response = $this->actingAs(User::factory()->create(['is_admin' => true]))
+        ->get(route('laporan_profit.index', ['from_date' => '2027-01-02', 'to_date' => '2027-01-02']))->assertOk();
+    expect($response->viewData('reports')->total())->toBe(4)
+        ->and($response->viewData('totalProfit'))->toBe(982);
+    $response->assertSee('PK-PROFIT-2')->assertSee('PK-PROFIT-3')->assertDontSee('PK-PROFIT-1')->assertDontSee('PK-PROFIT-4')
+        ->assertSee('PJS-TZ-2')->assertSee('PJS-TZ-3')->assertDontSee('PJS-TZ-1')->assertDontSee('PJS-TZ-4')
+        ->assertSee('02/01/2027 00:00')->assertSee('02/01/2027 23:59');
+    expect(DB::table('penjualan_kantors')->where('kd_nota_beli', 'PK-PROFIT-2')->value('tanggal_penjualan'))->toBe('2027-01-01 16:00:00');
+});
+
 it('aggregates office costs discounts and bonus null versus zero exactly like the reference', function () {
     $product = profitPerformanceOffice();
     $items = [

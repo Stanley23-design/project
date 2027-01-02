@@ -137,7 +137,7 @@
         </div>
         <div>
             <span class="info-label">Informasi Transaksi</span>
-            <span class="info-value">Tanggal: {{ $penjualanKantor->tanggal_penjualan?->format('d/m/Y H:i') ?? '-' }}</span>
+            <span class="info-value">Tanggal: {{ $penjualanKantor->tanggal_penjualan?->copy()->setTimezone('Asia/Makassar')->format('d/m/Y H:i') ?? '-' }}</span>
             <span class="info-muted">Admin: {{ $pembayaran?->nama_user ?? '-' }}</span>
             <span class="info-muted">Status Outlet: {{ $penjualanKantor->outlet?->statusOutlet?->nama_status_outlet ?? '-' }}</span>
             <span class="info-muted">Metode: {{ $paymentName }}</span>

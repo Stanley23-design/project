@@ -41,7 +41,7 @@
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-3"><small class="text-muted d-block">No Faktur</small><strong>{{ $penjualanSales->kd_nota_p }}</strong></div>
-                <div class="col-md-3"><small class="text-muted d-block">Tanggal</small><strong>{{ $penjualanSales->tanggal_penjualan?->format('d/m/Y H:i') }}</strong></div>
+                <div class="col-md-3"><small class="text-muted d-block">Tanggal</small><strong>{{ $penjualanSales->tanggal_penjualan?->copy()->setTimezone('Asia/Makassar')->format('d/m/Y H:i') }}</strong></div>
                 <div class="col-md-3"><small class="text-muted d-block">Barang Keluar</small><strong>{{ $penjualanSales->kd_nota_k }}</strong></div>
                 <div class="col-md-3"><small class="text-muted d-block">Outlet</small><strong>{{ $penjualanSales->outlet->nama_outlet ?? '-' }}</strong></div>
                 <div class="col-md-3"><small class="text-muted d-block">Wilayah Rute</small><strong>{{ $penjualanSales->wilayah->nama_wilayah ?? '-' }}</strong></div>

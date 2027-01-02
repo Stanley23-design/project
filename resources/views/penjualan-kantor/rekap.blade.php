@@ -191,7 +191,7 @@
                                         >i</button>
                                     </span>
                                 </td>
-                                <td>{{ $record->tanggal_penjualan?->format('d/m/Y H:i') }}</td>
+                                <td>{{ $record->tanggal_penjualan?->copy()->setTimezone('Asia/Makassar')->format('d/m/Y H:i') }}</td>
                                 <td class="text-start">{{ $record->outlet->nama_outlet ?? '-' }}</td>
                                 <td>{{ $record->tblPenjualankantor?->jenisPembayaran?->nama_jenis ?? '-' }}</td>
                                 <td class="fw-semibold">Rp {{ number_format((int) $record->grand_total, 0, ',', '.') }},-</td>

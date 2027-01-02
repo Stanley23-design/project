@@ -129,7 +129,7 @@
                             @forelse($reports as $report)
                                 <tr>
                                     <td class="fw-semibold">{{ $report['nota'] }}</td>
-                                    <td>{{ $report['tanggal']?->format('d/m/Y H:i') ?? '-' }}</td>
+                                    <td>{{ $report['tanggal']?->copy()->setTimezone('Asia/Makassar')->format('d/m/Y H:i') ?? '-' }}</td>
                                     <td>{{ $report['source'] }}</td>
                                     <td>{{ $report['outlet'] }}</td>
                                     <td class="money">Rp {{ number_format($report['harga_jual'], 0, ',', '.') }},-</td>

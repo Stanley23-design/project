@@ -527,7 +527,7 @@ class PenjualanSalesController extends Controller
             $payment = JenisPembayaran::findOrFail($validated['jenis_pembayaran_id']);
             $paymentName = Str::lower(trim($payment->nama_jenis));
             $isPaid = Str::contains($paymentName, ['cash', 'tunai', 'kas', 'transfer']);
-            $transactionDate = Carbon::parse($validated['tanggal_penjualan']);
+            $transactionDate = Carbon::parse($validated['tanggal_penjualan'], 'Asia/Makassar');
             $insentifEnabled = (bool) ($validated['insentif_enabled'] ?? false);
             $insentifRate = $insentifEnabled
                 ? SalesIncentiveSetting::current()->rateForPayment($payment->nama_jenis)
@@ -546,7 +546,7 @@ class PenjualanSalesController extends Controller
                 'sales_id' => $route->ID_SALES,
                 'helper_id' => $route->ID_HELPER,
                 'jenis_pembayaran_id' => $payment->id,
-                'tanggal_penjualan' => $transactionDate,
+                'tanggal_penjualan' => $transactionDate->copy()->utc(),
                 'subtotal' => $subtotal,
                 'diskon_potongan' => $invoiceDiscount,
                 'ppn' => $ppn,
@@ -782,8 +782,8 @@ class PenjualanSalesController extends Controller
                     ));
             })
             ->when($filters['jenis_pembayaran_id'] ?? null, fn ($query, $id) => $query->where('jenis_pembayaran_id', $id))
-            ->when($filters['from_date'] ?? null, fn ($query, $date) => \App\Queries\ReportDateRange::apply($query, 'tanggal_penjualan', $date, null))
-            ->when($filters['to_date'] ?? null, fn ($query, $date) => \App\Queries\ReportDateRange::apply($query, 'tanggal_penjualan', null, $date))
+            ->when($filters['from_date'] ?? null, fn ($query, $date) => $query->where('tanggal_penjualan', '>=', Carbon::parse($date, 'Asia/Makassar')->startOfDay()->utc()))
+            ->when($filters['to_date'] ?? null, fn ($query, $date) => $query->where('tanggal_penjualan', '<', Carbon::parse($date, 'Asia/Makassar')->startOfDay()->addDay()->utc()))
             ->when($filters['status'] ?? null, function ($query, $status) {
                 return match ($status) {
                     'aktif' => $query->where('sts_batal', false),
@@ -1187,7 +1187,7 @@ class PenjualanSalesController extends Controller
             $payment = JenisPembayaran::findOrFail($validated['jenis_pembayaran_id']);
             $paymentName = Str::lower(trim($payment->nama_jenis));
             $isPaid = app(FinancialBalanceService::class)->isImmediatePaymentName($payment->nama_jenis);
-            $transactionDate = Carbon::parse($validated['tanggal_penjualan']);
+            $transactionDate = Carbon::parse($validated['tanggal_penjualan'], 'Asia/Makassar');
             $insentifEnabled = (bool) ($validated['insentif_enabled'] ?? false);
             $insentifRate = $insentifEnabled
                 ? SalesIncentiveSetting::current()->rateForPayment($payment->nama_jenis)
@@ -1200,7 +1200,7 @@ class PenjualanSalesController extends Controller
             $sale->update([
                 'outlet_id' => $validated['outlet_id'],
                 'jenis_pembayaran_id' => $payment->id,
-                'tanggal_penjualan' => $transactionDate,
+                'tanggal_penjualan' => $transactionDate->copy()->utc(),
                 'subtotal' => $subtotal,
                 'diskon_potongan' => $invoiceDiscount,
                 'ppn' => $ppn,

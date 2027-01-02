@@ -184,10 +184,10 @@ class ProfitReportQuery
             $query->where('n.sts_batal', false);
         }
         if (!empty($filters['from_date'])) {
-            $query->where('n.tanggal_penjualan', '>=', Carbon::parse($filters['from_date'])->startOfDay()->format('Y-m-d H:i:s'));
+            $query->where('n.tanggal_penjualan', '>=', Carbon::parse($filters['from_date'], 'Asia/Makassar')->startOfDay()->utc()->format('Y-m-d H:i:s'));
         }
         if (!empty($filters['to_date'])) {
-            $query->where('n.tanggal_penjualan', '<', Carbon::parse($filters['to_date'])->startOfDay()->addDay()->format('Y-m-d H:i:s'));
+            $query->where('n.tanggal_penjualan', '<', Carbon::parse($filters['to_date'], 'Asia/Makassar')->startOfDay()->addDay()->utc()->format('Y-m-d H:i:s'));
         }
         $search = mb_strtolower(trim((string) ($filters['search'] ?? '')));
         if ($search !== '') {

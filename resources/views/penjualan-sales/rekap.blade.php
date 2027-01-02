@@ -250,7 +250,7 @@
                                         >i</button>
                                     </span>
                                 </td>
-                                <td>{{ $record->tanggal_penjualan?->format('d/m/Y H:i') }}</td>
+                                <td>{{ $record->tanggal_penjualan?->copy()->setTimezone('Asia/Makassar')->format('d/m/Y H:i') }}</td>
                                 <td>{{ $record->kd_nota_k }}</td>
                                 <td class="text-start">{{ $record->outlet->nama_outlet ?? '-' }}</td>
                                 <td>{{ $record->jenisPembayaran->nama_jenis ?? '-' }}</td>

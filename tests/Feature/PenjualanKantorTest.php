@@ -203,6 +203,30 @@ function officeUnitStockContext(): array
     return compact('user', 'outlet', 'mainProduct', 'bonusProduct', 'cash');
 }
 
+it('keeps office sale input edit recap and profit times consistent in Makassar', function () {
+    $this->travelTo(\Carbon\CarbonImmutable::parse('2027-01-02 00:10:00', 'Asia/Makassar'));
+    $context = officeUnitStockContext();
+    $context['user']->update(['is_admin' => true]);
+    $credit = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail();
+    $payload = ['kd_nota_beli' => 'PKN-TIMEZONE-01', 'tanggal_penjualan' => '2027-01-02 00:10:00',
+        'outlet_id' => $context['outlet']->id, 'jenis_pembayaran_id' => $credit->id, 'hari_cair_kredit' => 7,
+        'items' => [['barang_id' => $context['mainProduct']->id, 'nama_barang' => $context['mainProduct']->nama_barang,
+            'qty' => 1, 'jenis' => 'pack', 'harga_jual' => 150]]];
+    $this->actingAs($context['user'])->get(route('penjualan_kantor.create'))->assertOk()->assertSee('2027-01-02T00:10');
+    $this->post(route('penjualan_kantor.store'), $payload)->assertSessionHasNoErrors();
+    $sale = PenjualanKantor::firstOrFail();
+    expect($sale->getRawOriginal('tanggal_penjualan'))->toBe('2027-01-01 16:10:00')
+        ->and($sale->tblPenjualankantor->tgl_cairkredit->toDateString())->toBe('2027-01-09');
+    $this->get(route('penjualan_kantor.edit', $sale))->assertOk()->assertSee('2027-01-02T00:10');
+    $this->get(route('penjualan_kantor.show', $sale))->assertOk()->assertSee('02/01/2027 00:10');
+    $this->get(route('penjualan_kantor.print_single', $sale))->assertOk()->assertSee('02/01/2027 00:10');
+    $this->get(route('penjualan_kantor.rekap', ['from_date' => '2027-01-02', 'to_date' => '2027-01-02']))->assertOk()->assertSee('02/01/2027 00:10');
+    $this->get(route('laporan_profit.index', ['source' => 'kantor', 'from_date' => '2027-01-02', 'to_date' => '2027-01-02']))->assertOk()->assertSee('02/01/2027 00:10');
+    $this->put(route('penjualan_kantor.update', $sale), $payload)->assertSessionHasNoErrors();
+    expect($sale->fresh()->getRawOriginal('tanggal_penjualan'))->toBe('2027-01-01 16:10:00')
+        ->and($sale->fresh()->tblPenjualankantor->tgl_cairkredit->toDateString())->toBe('2027-01-09');
+});
+
 it('requires both Giro number and clearing date when saving an office sale', function (string $action, string $missing) {
     $context = officeUnitStockContext();
     $payload = ['kd_nota_beli' => 'PKN-GIRO-REQUIRED', 'tanggal_penjualan' => '2026-07-28 10:00:00',

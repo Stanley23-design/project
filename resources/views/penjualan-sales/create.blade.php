@@ -39,15 +39,15 @@
     $selectedPaymentId = old('jenis_pembayaran_id', $isEdit ? $penjualanSales->jenis_pembayaran_id : null);
     $transactionDate = old(
         'tanggal_penjualan',
-        $isEdit ? $penjualanSales->tanggal_penjualan?->format('Y-m-d\TH:i') : now()->format('Y-m-d\TH:i')
+        $isEdit ? $penjualanSales->tanggal_penjualan?->copy()->setTimezone('Asia/Makassar')->format('Y-m-d\TH:i') : now('Asia/Makassar')->format('Y-m-d\TH:i')
     );
     $creditDays = $isEdit && $penjualanSales->tgl_cairkredit
-        ? max(0, (int) $penjualanSales->tanggal_penjualan->copy()->startOfDay()
-            ->diffInDays($penjualanSales->tgl_cairkredit->copy()->startOfDay(), false))
+        ? max(0, (int) $penjualanSales->tanggal_penjualan->copy()->setTimezone('Asia/Makassar')->startOfDay()
+            ->diffInDays(\Carbon\Carbon::parse($penjualanSales->tgl_cairkredit->toDateString(), 'Asia/Makassar')->startOfDay(), false))
         : 0;
     $giroDate = $isEdit && $penjualanSales->tgl_cairgiro
         ? $penjualanSales->tgl_cairgiro->format('Y-m-d')
-        : now()->toDateString();
+        : now('Asia/Makassar')->toDateString();
 @endphp
 
 <div class="container py-5">

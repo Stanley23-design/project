@@ -7,12 +7,12 @@
     $selectedPaymentId = old('jenis_pembayaran_id', $isEdit ? $pembayaran?->jenis_pembayaran_id : null);
     $transactionDate = old(
         'tanggal_penjualan',
-        $isEdit ? $penjualanKantor->tanggal_penjualan?->format('Y-m-d\TH:i') : now()->format('Y-m-d\TH:i')
+        $isEdit ? $penjualanKantor->tanggal_penjualan?->copy()->setTimezone('Asia/Makassar')->format('Y-m-d\TH:i') : now('Asia/Makassar')->format('Y-m-d\TH:i')
     );
     $creditDays = $isEdit && $pembayaran?->tgl_cairkredit
-        ? max(0, (int) $penjualanKantor->tanggal_penjualan->diffInDays($pembayaran->tgl_cairkredit, false))
+        ? max(0, (int) $penjualanKantor->tanggal_penjualan->copy()->setTimezone('Asia/Makassar')->startOfDay()->diffInDays(\Carbon\Carbon::parse($pembayaran->tgl_cairkredit->toDateString(), 'Asia/Makassar')->startOfDay(), false))
         : 0;
-    $giroDate = $pembayaran?->tgl_cairgiro?->format('Y-m-d') ?? now()->toDateString();
+    $giroDate = $pembayaran?->tgl_cairgiro?->format('Y-m-d') ?? now('Asia/Makassar')->toDateString();
     $stockAdjustments ??= [];
 @endphp
 

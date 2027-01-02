@@ -48,7 +48,7 @@
     <h1 class="title">Rekap Penjualan Sales</h1>
     <p class="company">UD. P M D</p>
     <p class="period">
-        Periode : {{ $dateFrom?->format('d-m-Y') ?? '-' }} s/d {{ $dateTo?->format('d-m-Y') ?? '-' }}
+        Periode : {{ $dateFrom?->copy()->setTimezone('Asia/Makassar')->format('d-m-Y') ?? '-' }} s/d {{ $dateTo?->copy()->setTimezone('Asia/Makassar')->format('d-m-Y') ?? '-' }}
     </p>
 
     <table>
@@ -91,7 +91,7 @@
                 @endphp
                 <tr>
                     <td class="code">{{ $record->kd_nota_p }}</td>
-                    <td class="center">{{ $record->tanggal_penjualan?->format('d-m-Y') }}</td>
+                    <td class="center">{{ $record->tanggal_penjualan?->copy()->setTimezone('Asia/Makassar')->format('d-m-Y') }}</td>
                     <td>{{ $record->outlet?->nama_outlet ?? '-' }} / {{ $record->outlet?->wilayah?->nama_wilayah ?? '-' }}</td>
                     <td>{{ $paymentLabel }}</td>
                     <td class="number">Rp {{ number_format((int) $record->total_bayar, 0, ',', '.') }},-</td>

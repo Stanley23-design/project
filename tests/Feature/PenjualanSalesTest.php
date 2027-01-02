@@ -119,6 +119,29 @@ function validPenjualanSalesPayload(array $context): array
     ];
 }
 
+it('keeps route sale input edit recap and profit times consistent in Makassar', function () {
+    $this->travelTo(\Carbon\CarbonImmutable::parse('2027-01-02 00:10:00', 'Asia/Makassar'));
+    $context = penjualanSalesContext();
+    $context['user']->update(['is_admin' => true]);
+    $payload = validPenjualanSalesPayload($context);
+    $payload['tanggal_penjualan'] = '2027-01-02 00:10:00';
+    $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id;
+    $payload['hari_cair_kredit'] = 7;
+    $this->actingAs($context['user'])->get(route('penjualan_sales.create'))->assertOk()->assertSee('2027-01-02T00:10');
+    $this->post(route('penjualan_sales.store'), $payload)->assertSessionHasNoErrors();
+    $sale = PenjualanSales::firstOrFail();
+    expect($sale->getRawOriginal('tanggal_penjualan'))->toBe('2027-01-01 16:10:00')
+        ->and($sale->tgl_cairkredit->toDateString())->toBe('2027-01-09');
+    $this->get(route('penjualan_sales.edit', $sale))->assertOk()->assertSee('2027-01-02T00:10');
+    $this->get(route('penjualan_sales.show', $sale))->assertOk()->assertSee('02/01/2027 00:10');
+    $this->get(route('penjualan_sales.print_single', $sale))->assertOk()->assertSee('02/01/2027 00:10');
+    $this->get(route('penjualan_sales.rekap', ['from_date' => '2027-01-02', 'to_date' => '2027-01-02']))->assertOk()->assertSee('02/01/2027 00:10');
+    $this->get(route('laporan_profit.index', ['source' => 'sales', 'from_date' => '2027-01-02', 'to_date' => '2027-01-02']))->assertOk()->assertSee('02/01/2027 00:10');
+    $this->put(route('penjualan_sales.update', $sale), $payload)->assertSessionHasNoErrors();
+    expect($sale->fresh()->getRawOriginal('tanggal_penjualan'))->toBe('2027-01-01 16:10:00')
+        ->and($sale->fresh()->tgl_cairkredit->toDateString())->toBe('2027-01-09');
+});
+
 it('blocks a unit change while the item has active route stock', function () {
     $context = penjualanSalesContext();
     $context['user']->update(['is_admin' => true]);
@@ -881,6 +904,7 @@ it('edits a route sale and reconciles sale plus bonus route stock', function () 
 
 it('keeps the Sales credit due date when only the description is edited', function () {
     $context = penjualanSalesContext();
+    $context['user']->update(['is_admin' => true]);
     $payload = validPenjualanSalesPayload($context);
     $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id;
     $payload['hari_cair_kredit'] = 7;
@@ -917,12 +941,14 @@ it('keeps the Sales credit due date when only the description is edited', functi
 
 it('recalculates the Sales due date when credit days are intentionally changed', function () {
     $context = penjualanSalesContext();
+    $context['user']->update(['is_admin' => true]);
     $payload = validPenjualanSalesPayload($context);
     $payload['jenis_pembayaran_id'] = JenisPembayaran::where('nama_jenis', 'Kredit')->firstOrFail()->id;
     $payload['hari_cair_kredit'] = 7;
 
     $this->actingAs($context['user'])
         ->post(route('penjualan_sales.store'), $payload)
+        ->assertRedirect()
         ->assertSessionHasNoErrors();
     $sale = PenjualanSales::firstOrFail();
     expect($sale->tgl_cairkredit->toDateString())->toBe('2026-07-26');

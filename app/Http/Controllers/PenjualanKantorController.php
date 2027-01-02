@@ -239,7 +239,7 @@ class PenjualanKantorController extends Controller
                 : 0;
             $sale = PenjualanKantor::create([
                 'kd_nota_beli' => $validated['kd_nota_beli'],
-                'tanggal_penjualan' => $validated['tanggal_penjualan'],
+                'tanggal_penjualan' => Carbon::parse($validated['tanggal_penjualan'], 'Asia/Makassar')->utc(),
                 'outlet_id' => $validated['outlet_id'],
                 'items' => $items,
                 'grand_total' => $grandTotal,
@@ -263,7 +263,7 @@ class PenjualanKantorController extends Controller
             ];
 
             if ($jenisNama === 'kredit' && isset($validated['hari_cair_kredit'])) {
-                $dataPenjualan['tgl_cairkredit'] = now()->addDays((int) $validated['hari_cair_kredit'])->format('Y-m-d');
+                $dataPenjualan['tgl_cairkredit'] = now('Asia/Makassar')->addDays((int) $validated['hari_cair_kredit'])->format('Y-m-d');
             }
             if ($jenisNama === 'giro' && isset($validated['hari_cair_giro'])) {
                 $dataPenjualan['tgl_cairgiro'] = $validated['hari_cair_giro'];
@@ -315,7 +315,12 @@ class PenjualanKantorController extends Controller
             }
         }
 
-        \App\Queries\ReportDateRange::apply($query, 'tanggal_penjualan', $filters['from_date'] ?? null, $filters['to_date'] ?? null);
+        if (!empty($filters['from_date'])) {
+            $query->where('tanggal_penjualan', '>=', Carbon::parse($filters['from_date'], 'Asia/Makassar')->startOfDay()->utc());
+        }
+        if (!empty($filters['to_date'])) {
+            $query->where('tanggal_penjualan', '<', Carbon::parse($filters['to_date'], 'Asia/Makassar')->startOfDay()->addDay()->utc());
+        }
 
         if (!empty($filters['outlet_id'])) {
             $query->where('outlet_id', $filters['outlet_id']);
@@ -778,7 +783,7 @@ class PenjualanKantorController extends Controller
             $payment = JenisPembayaran::findOrFail($validated['jenis_pembayaran_id']);
             $paymentName = Str::lower(trim($payment->nama_jenis));
             $isPaid = app(FinancialBalanceService::class)->isImmediatePaymentName($payment->nama_jenis);
-            $transactionDate = Carbon::parse($validated['tanggal_penjualan']);
+            $transactionDate = Carbon::parse($validated['tanggal_penjualan'], 'Asia/Makassar');
             $insentifEnabled = (bool) ($validated['insentif_enabled'] ?? false);
             $insentifRate = $insentifEnabled
                 ? SalesIncentiveSetting::current()->officeRateForPayment($payment->nama_jenis)
@@ -789,7 +794,7 @@ class PenjualanKantorController extends Controller
             }
 
             $sale->update([
-                'tanggal_penjualan' => $transactionDate,
+                'tanggal_penjualan' => $transactionDate->copy()->utc(),
                 'outlet_id' => $validated['outlet_id'],
                 'items' => $preparedItems,
                 'grand_total' => $grandTotal,
